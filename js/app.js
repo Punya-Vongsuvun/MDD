@@ -34,14 +34,16 @@
     var el = J.create(type, opts); host.appendChild(el); return el;
   }
   function cluster(sel) {
+    // กลุ่มเยลลี่ซ้อนกันเล็กน้อย ขนาดและมุมเอียงต่างกัน: [ชนิด, left %, top px, ขนาด, เอียง°, ชั้น]
     var layout = [
-      ['cloud', 2, 6, 88], ['moon', 27, 0, 84], ['sprout', 52, 0, 88], ['pebble', 75, 8, 86],
-      ['mochi', -2, 86, 100], ['drop', 23, 78, 104], ['yolk', 49, 82, 102], ['peach', 73, 86, 100]
+      ['pebble', 0, 34, 90, -8, 1], ['moon', 21, 0, 86, 10, 1], ['cloud', 50, 6, 92, 6, 1], ['peach', 73, 36, 92, 12, 1],
+      ['mochi', 1, 96, 106, -6, 2], ['sprout', 52, 94, 104, 4, 2], ['yolk', 70, 110, 100, -4, 2], ['drop', 26, 70, 118, 0, 3]
     ];
     var host = view.querySelector(sel);
-    layout.forEach(function (p, i) {
+    layout.forEach(function (p) {
       var el = J.create(p[0], { size: p[3] });
-      el.style.left = p[1] + '%'; el.style.top = p[2] + 'px'; el.style.zIndex = i < 4 ? 1 : 2;
+      el.style.left = p[1] + '%'; el.style.top = p[2] + 'px'; el.style.zIndex = p[5];
+      if (p[4]) el.style.transform = 'rotate(' + p[4] + 'deg)';
       host.appendChild(el);
     });
   }

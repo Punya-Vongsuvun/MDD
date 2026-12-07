@@ -132,7 +132,7 @@ body.has-tabs .tabbar { display: flex; }
 .dots span.on { width: 22px; background: var(--ink); }
 
 /* หน้าหลัก */
-.cluster { position: relative; height: 200px; margin-top: 18px; }
+.cluster { position: relative; height: 216px; margin-top: 14px; }
 .cluster .jelly { position: absolute; }
 .due-banner { background: linear-gradient(90deg, #eaffd5, #d4f8e6); }
 .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 12px 0; }

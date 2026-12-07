@@ -38,6 +38,18 @@
   50% { transform: scale(.86); opacity: .14; }
 }
 
+/* โบกแขนเบาๆ */
+.j-wave {
+  transform-box: view-box;
+  animation: jWave 2.6s ease-in-out var(--fdl, 0s) infinite;
+}
+@keyframes jWave {
+  0%, 60%, 100% { transform: rotate(0deg); }
+  70% { transform: rotate(-14deg); }
+  80% { transform: rotate(8deg); }
+  90% { transform: rotate(-10deg); }
+}
+
 /* กะพริบตา */
 .j-lid {
   transform-box: fill-box;
@@ -53,7 +65,7 @@
 .jelly-calm .j-cheek { opacity: .5; }
 
 /* โหมดสงบ (หน้าที่มีการ์ดช่วยเหลือ/ผลรุนแรง): หยุดลอย เหลือหายใจช้าๆ เบาๆ และกะพริบตา */
-.jelly-calm .j-float, .jelly-calm .j-shadow { animation: none; }
+.jelly-calm .j-float, .jelly-calm .j-shadow, .jelly-calm .j-wave { animation: none; }
 .jelly-calm .j-breathe { animation: jBreatheCalm 7s ease-in-out var(--bdl, 0s) infinite; }
 @keyframes jBreatheCalm {
   0%, 100% { transform: scale(1, 1); }
@@ -61,9 +73,9 @@
 }
 
 /* ลดการเคลื่อนไหว: เหลือแค่กะพริบตา */
-.jelly-rm .j-float, .jelly-rm .j-breathe, .jelly-rm .j-shadow { animation: none !important; }
+.jelly-rm .j-float, .jelly-rm .j-breathe, .jelly-rm .j-shadow, .jelly-rm .j-wave { animation: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .j-float, .j-breathe, .j-shadow { animation: none !important; }
+  .j-float, .j-breathe, .j-shadow, .j-wave { animation: none !important; }
 }
 
 /* หน้าบันทึก/กำลังประมวลผล: เด้งเบาๆ ตรงกลาง */
