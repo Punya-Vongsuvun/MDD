@@ -391,6 +391,13 @@
       if (!motionAllowed()) all.forEach(function (j) { j.reset(); });
     },
     isReducedMotion: reduced,
+    // เด้งเบาๆ ไม่กระโดด (เช่น ตอนเลือกคำตอบ)
+    nudge: function (el) {
+      var inst = el && el._jelly;
+      if (!inst || !motionAllowed()) return;
+      inst.vs += 1.5;
+      wake();
+    },
     destroy: function (el) {
       var inst = el && el._jelly;
       if (!inst) return;

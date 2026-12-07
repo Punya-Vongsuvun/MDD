@@ -88,11 +88,18 @@ async function seed(page, daily, assessments, meta) {
     ok((await page.locator('.opt').first().textContent()).includes('ไม่มีเลย') && (await page.locator('.opt').last().textContent()).includes('เป็นเกือบทั้งวัน'), 'daily: anchor labels on 1 and 5');
     ok((await page.locator('.qtext').textContent()) === 'ไม่สบายใจ เซ็ง ทุกข์ใจ เศร้า ท้อแท้ ซึม หงอย', 'daily item 1 text verbatim');
     ok((await page.textContent('#view')).includes('ฉบับรายวันเป็นการปรับช่วงเวลาตามงานวิจัย ไม่ใช่ฉบับทางการของกรมสุขภาพจิต'), 'daily: official-status notice shown');
-    ok(await page.locator('.companion').count() === 1, 'quiz: companion jelly in corner');
+    ok(await page.locator('#qWalker .jelly').count() === 1 && await page.locator('#qPeek .jelly').count() === 1 && await page.locator('.quiz-deco').count() === 2, 'quiz (daily): 4 jellies — progress walker, peek, 2 corners');
+    const w0 = await page.evaluate(() => document.getElementById('qWalker').style.left);
     ok(await page.locator('#helpFab').isVisible(), 'help button visible on quiz');
     await page.screenshot({ path: OUT + '/03-quiz-daily.png', fullPage: true });
     await noOverflow(page, 'quiz');
-    await answer(page, [3]);
+    await page.locator('.opt[data-v="3"]').click(); await wait(page, 60);
+    const nudged = await page.evaluate(() => [...document.querySelectorAll('#quizRoot .jelly, .quiz-deco')].filter(j => /scale\((?!1 1\))/.test(j.querySelector('.j-bounce').getAttribute('transform') || '')).length);
+    ok(nudged === 4, 'choosing an answer → all 4 quiz jellies bounce gently (' + nudged + ')');
+    await wait(page, 400);
+    const w1 = await page.evaluate(() => document.getElementById('qWalker').style.left);
+    ok(w0 === '50%' && w1 === '100%', 'walker follows progress bar (' + w0 + ' → ' + w1 + ')');
+    ok(await page.locator('#qWalker .jelly').count() === 1 && await page.locator('.quiz-deco').count() === 2, 'quiz jellies persist across questions');
     // ย้อนกลับ
     await page.locator('#qBack').click(); await wait(page, 200);
     ok((await page.locator('.opt[aria-pressed="true"]').getAttribute('data-v')) === '3', 'back keeps previous answer');
@@ -140,6 +147,8 @@ async function seed(page, daily, assessments, meta) {
     ok(page.url().endsWith('#/quiz/8q'), '9Q total 8 → 8Q opens automatically');
     ok((await page.textContent('#view')).includes('ผล 9Q มากกว่า 7'), '8Q shows why it opened');
     await page.screenshot({ path: OUT + '/08-quiz-8q.png', fullPage: true });
+    ok(await page.locator('#qPeek').count() === 0 && await page.locator('.quiz-deco').count() === 1 && await page.locator('#qWalker .jelly').count() === 1, '8Q: fewer jellies (walker + 1 corner)');
+    ok(await page.evaluate(() => Jelly.isCalm()), '8Q quiz: jellies calm');
     // 8Q: ข้อ1 ไม่ใช่, ข้อ2 ไม่ใช่, ข้อ3 ใช่ → 3a ไม่ได้ → ...
     await answer(page, ['no', 'no', 'yes']);
     ok((await page.locator('.qtext').textContent()).startsWith('ท่านสามารถควบคุมความอยากฆ่าตัวตาย'), '8Q item 3 yes → 3a asked');
@@ -173,9 +182,12 @@ async function seed(page, daily, assessments, meta) {
     await page.screenshot({ path: OUT + '/11-track.png', fullPage: true });
     await noOverflow(page, 'track');
 
-    // หน้าอื่นๆ มีปุ่มช่วยเหลือ
+    ok(await page.locator('.title-jelly .jelly').count() === 1, 'track: 1 jelly beside title');
+    // หน้าอื่นๆ มีปุ่มช่วยเหลือ + เยลลี่ข้างหัวข้อ
     for (const h of ['#/monthly', '#/doctor', '#/settings']) {
       await page.goto(ORIGIN + '/' + h); await wait(page, 600);
+      ok(await page.locator('.title-jelly .jelly').count() === 1, '1 jelly beside title on ' + h);
+      await page.screenshot({ path: OUT + '/title-' + h.slice(2) + '.png' });
       ok(await page.locator('#helpFab').isVisible(), 'help button visible on ' + h);
       await noOverflow(page, h);
     }

@@ -26,7 +26,7 @@
   function cleanup() {
     charts.forEach(function (c) { c.destroy(); }); charts = [];
     view.querySelectorAll('.jelly').forEach(function (el) { J.destroy(el); });
-    document.querySelectorAll('.companion').forEach(function (el) { J.destroy(el); });
+    document.querySelectorAll('.quiz-deco').forEach(function (el) { J.destroy(el); });
     setCalm('page', false);
   }
   function mountJelly(sel, type, opts) {
@@ -70,6 +70,15 @@
   function helpCard() {
     return '<section class="card help-card"><h2>ขอความช่วยเหลือได้ทันที</h2>' +
       '<p class="muted">กดปุ่มเพื่อโทรออก</p>' + helpCardHtml() + '</section>';
+  }
+  // หัวข้อหน้า + เยลลี่ 1 ตัวข้างหัวข้อ (ไม่ออกใน PDF)
+  function pageTitle(title, jelly) {
+    return '<div class="title-row"><h1>' + esc(title) + '</h1><div class="title-jelly no-print" data-j="' + jelly + '" aria-hidden="true"></div></div>';
+  }
+  function mountTitles() {
+    view.querySelectorAll('.title-jelly[data-j]').forEach(function (h) {
+      if (!h.firstChild) h.appendChild(J.create(h.getAttribute('data-j')));
+    });
   }
   function disclaimer() { return '<p class="disclaimer">' + esc(DISCLAIMER) + '</p>'; }
 
@@ -167,7 +176,7 @@
           '<h2 style="margin-top:10px">ถึงเวลาทำแบบประเมิน 9Q</h2><p class="muted">ครั้งล่าสุด ' + esc(thaiDate(n9.last.date)) + '</p>' +
           '<a class="btn" href="#/quiz/9q">ทำแบบประเมิน 9Q</a></section>';
       }
-      h += '<section class="card"><h2>วันนี้</h2><p class="muted">แบบประเมินรายวัน · ถามถึงเมื่อวาน (' + esc(thaiDate(rec)) + ')</p>';
+      h += '<section class="card tint-mint"><h2>วันนี้</h2><p class="muted">แบบประเมินรายวัน · ถามถึงเมื่อวาน (' + esc(thaiDate(rec)) + ')</p>';
       if (todayRec) {
         h += '<div class="row"><span>ตอบแล้ว</span><span class="big-num">' + todayRec.total + '<small> / ' + Q.instruments.daily.totalScoreRange[1] + '</small></span></div>' +
           '<a class="btn light" href="#/quiz/daily">แก้ไขคำตอบ</a>';
@@ -176,14 +185,14 @@
       }
       h += '</section>';
 
-      h += '<section class="card"><h2>แบบประเมิน 9Q</h2>';
+      h += '<section class="card tint-lav"><h2>แบบประเมิน 9Q</h2>';
       if (!n9.last) h += '<p class="muted">ยังไม่เคยทำ · ทำทุก ' + n9.every + ' วัน</p><a class="btn" href="#/quiz/9q">ทำแบบประเมิน 9Q</a>';
       else if (n9.due) h += '<p class="muted">ครบกำหนดแล้ว</p>';
       else h += '<div class="row"><span class="muted">ครั้งถัดไปในอีก</span><span class="big-num">' + n9.remaining + '<small> วัน</small></span></div>' +
         '<p class="muted small">ครั้งล่าสุด ' + esc(thaiDate(n9.last.date)) + '</p>';
       h += '</section>';
 
-      h += '<section class="card"><h2>คะแนนล่าสุด</h2>' +
+      h += '<section class="card tint-peach"><h2>คะแนนล่าสุด</h2>' +
         kv('รายวัน', lastD ? lastD.total + ' / ' + Q.instruments.daily.totalScoreRange[1] : '–', lastD ? thaiDate(lastD.date) : 'ยังไม่มีข้อมูล') +
         kv('9Q', last9 ? last9.total + ' / ' + Q.instruments['9q'].totalScoreRange[1] : '–', last9 ? last9.label + ' · ' + thaiDate(last9.date) : 'ยังไม่มีข้อมูล') +
         kv('8Q', last8 ? last8.total + ' / ' + Q.instruments['8q'].totalScoreRange[1] : '–', last8 ? (last8.label ? last8.label + ' · ' : '') + thaiDate(last8.date) : 'ยังไม่มีข้อมูล') +
@@ -198,7 +207,7 @@
 
   // ---------- หน้าตอบคำถาม ----------
   function startSession(type, extra) {
-    session = { type: type, idx: 0, answers: {}, helpShown: false };
+    session = { type: type, idx: 0, answers: {}, helpShown: false, sid: Date.now() + Math.random() };
     if (extra) for (var k in extra) session[k] = extra[k];
   }
   function sessionItems() {
@@ -226,32 +235,58 @@
     }
     renderQuiz();
   }
+  // เยลลี่ในหน้าคำถาม: [ตัวเดินตามแถบ, ตัวโผล่ข้างคำถาม, มุมล่างซ้าย, มุมล่างขวา] — 8Q ใช้น้อยตัวกว่าและอยู่ในโหมดสงบ
+  var QUIZ_JELLIES = {
+    daily: { walker: 'drop', peek: 'sprout', corners: ['peach', 'pebble'], tint: '#e3f8f1' },
+    '9q': { walker: 'mochi', peek: 'moon', corners: ['yolk', 'cloud'], tint: '#efe8ff' },
+    '8q': { walker: 'cloud', peek: null, corners: [null, 'pebble'], tint: '#eaf3fd' }
+  };
+  function quizSkeleton() {
+    var cfg = QUIZ_JELLIES[session.type];
+    view.innerHTML = '<div id="quizRoot" data-sid="' + session.sid + '" style="--opt-tint:' + cfg.tint + '">' +
+      '<div class="quiz-top"><button class="back-btn" id="qBack">‹ ย้อนกลับ</button>' +
+      '<div class="progress-wrap" aria-hidden="true"><div class="progress"><i></i></div><div class="walker" id="qWalker"></div></div></div>' +
+      '<div class="q-head">' + (cfg.peek ? '<div class="peek" id="qPeek" aria-hidden="true"></div>' : '') + '<div id="qBody"></div></div></div>';
+    setCalm('page', session.type === '8q');
+    var w = J.create(cfg.walker, { tappable: false }); view.querySelector('#qWalker').appendChild(w);
+    if (cfg.peek) view.querySelector('#qPeek').appendChild(J.create(cfg.peek));
+    cfg.corners.forEach(function (t, i) {
+      if (!t) return;
+      var el = J.create(t);
+      el.classList.add('quiz-deco', i === 0 ? 'corner-left' : 'corner-right');
+      document.body.appendChild(el);
+    });
+    view.querySelector('#qBack').addEventListener('click', function () {
+      if (session.idx > 0) { session.idx--; renderQuiz(); }
+      else { var t = session.type; session = null; go(t === '8q' ? '#/result' : '#/home'); }
+    });
+  }
+  function quizJellies() {
+    return Array.prototype.slice.call(document.querySelectorAll('#quizRoot .jelly, .quiz-deco'));
+  }
   function renderQuiz() {
     var ins = Q.instruments[session.type];
     var items = sessionItems();
     if (session.idx >= items.length) session.idx = items.length - 1;
     var item = items[session.idx];
-    var pct = Math.round(session.idx / items.length * 100);
-    var stem = ins.stem ? '<p class="muted">' + esc(ins.stem) + '</p>' : '';
+    var root = view.querySelector('#quizRoot');
+    var fresh = !root || root.getAttribute('data-sid') !== String(session.sid);
+    if (fresh) quizSkeleton();
+    var pct = Math.round((session.idx + 1) / items.length * 100);
+    view.querySelector('.progress i').style.width = pct + '%';
+    var walker = view.querySelector('#qWalker');
+    walker.style.left = pct + '%';
+    if (!fresh) J.nudge(walker.querySelector('.jelly'));
+    var stem = ins.stem ? '<p class="muted q-side">' + esc(ins.stem) + '</p>' : '';
     var pre = session.type === '8q' && session.idx === 0 ? '<p class="notice">ผล 9Q มากกว่า 7 จึงต่อด้วยแบบประเมิน 8Q</p>' : '';
-    view.innerHTML =
-      '<div class="quiz-top"><button class="back-btn" id="qBack">‹ ย้อนกลับ</button><div class="progress" aria-hidden="true"><i style="width:' + pct + '%"></i></div></div>' +
-      '<p class="qcount">' + esc(ins.name) + ' · ข้อ ' + (session.idx + 1) + ' / ' + items.length + '</p>' + pre + stem +
-      '<div class="qtext">' + esc(item.text) + '</div>' +
+    view.querySelector('#qBody').innerHTML =
+      '<p class="qcount q-side">' + esc(ins.name) + ' · ข้อ ' + (session.idx + 1) + ' / ' + items.length + '</p>' + pre + stem +
+      '<div class="qtext q-side">' + esc(item.text) + '</div>' +
       '<div class="opts" role="group">' + optionsFor(item).map(function (o) {
         var sel = session.answers[item.id] === o.v;
         return '<button class="opt" data-v="' + esc(o.v) + '" aria-pressed="' + sel + '"><span class="n">' + esc(o.n) + '</span><span>' + esc(o.label) + '</span></button>';
       }).join('') + '</div>' +
       sourceBlock(session.type) + disclaimer() + '<div class="quiz-pad"></div>';
-    if (!document.querySelector('.companion')) {
-      var comp = J.create(session.type === '8q' ? 'cloud' : (session.type === '9q' ? 'mochi' : 'drop'));
-      comp.classList.add('companion');
-      document.body.appendChild(comp);
-    }
-    view.querySelector('#qBack').addEventListener('click', function () {
-      if (session.idx > 0) { session.idx--; renderQuiz(); }
-      else { var t = session.type; session = null; go(t === '8q' ? '#/result' : '#/home'); }
-    });
     view.querySelectorAll('.opt').forEach(function (b) {
       b.addEventListener('click', function () { choose(item, b.getAttribute('data-v')); });
     });
@@ -262,6 +297,7 @@
     session.answers[item.id] = v;
     if (session.type === '8q' && item.id === 's3' && v !== 'yes') delete session.answers.s3a;
     view.querySelectorAll('.opt').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === String(raw))); });
+    quizJellies().forEach(function (el) { J.nudge(el); });
     // การ์ดช่วยเหลือแสดงทันทีเมื่อเข้าเงื่อนไข
     var trigger = false;
     if (session.type === '9q' && item.id === 'q9' && v > 0) trigger = true;
@@ -389,7 +425,7 @@
         { type: '9q', id: 'c9', points: S.q9, range: range },
         { type: '8q', id: 'c8', points: S.q8, range: range }
       ];
-      view.innerHTML = '<h1>ติดตาม</h1><p class="muted">กราฟแยกตามแบบประเมิน แถบสีพื้นหลังคือระดับตามเกณฑ์ต้นฉบับ</p>' +
+      view.innerHTML = pageTitle('ติดตาม', 'sprout') + '<p class="muted">กราฟแยกตามแบบประเมิน แถบสีพื้นหลังคือระดับตามเกณฑ์ต้นฉบับ</p>' +
         '<div class="seg" id="rangeSeg" style="margin-top:16px">' +
         [['14', '2 สัปดาห์'], ['30', '1 เดือน'], ['90', '3 เดือน'], ['all', 'ทั้งหมด']].map(function (o) {
           return '<button data-v="' + o[0] + '" aria-pressed="' + (trackRange === o[0]) + '">' + o[1] + '</button>';
@@ -420,7 +456,7 @@
   function vMonthly() {
     return DB.all('reports').then(function (reps) {
       reps.sort(function (a, b) { return a.month < b.month ? 1 : -1; });
-      view.innerHTML = '<h1>สรุปรายเดือน</h1><p class="muted">สร้างให้อัตโนมัติเมื่อเปิดแอปครั้งแรกหลังสิ้นเดือน</p>' +
+      view.innerHTML = pageTitle('สรุปรายเดือน', 'moon') + '<p class="muted">สร้างให้อัตโนมัติเมื่อเปิดแอปครั้งแรกหลังสิ้นเดือน</p>' +
         '<section class="card">' + (reps.length ? reps.map(function (r) {
           return '<a class="list-link" href="#/monthly/' + r.month + '"><span><b>' + esc(thaiMonth(r.month)) + '</b><br><span class="muted small">ตอบรายวัน ' + r.daysAnswered + '/' + r.daysInMonth + ' วัน · 9Q ' + r.q9.length + ' ครั้ง' + (r.q8.length ? ' · 8Q ' + r.q8.length + ' ครั้ง' : '') + '</span></span><span class="chev">›</span></a>';
         }).join('') : '<p class="muted">ยังไม่มีรายงาน รายงานแรกจะถูกสร้างหลังสิ้นเดือนแรกที่ใช้แอป</p>') + '</section>' + disclaimer();
@@ -454,7 +490,7 @@
         { type: '8q', id: 'm8', points: r.q8, range: range }
       ];
       view.innerHTML = '<a class="back-btn no-print" href="#/monthly" style="display:inline-flex;align-items:center;text-decoration:none">‹ รายงานทั้งหมด</a>' +
-        '<h1>สรุป ' + esc(thaiMonth(mk)) + '</h1><p class="muted">สร้างเมื่อ ' + esc(thaiDate(C.dateKey(new Date(r.generatedAt)))) + ' · แอป MDD</p>' +
+        pageTitle('สรุป ' + thaiMonth(mk), 'moon') + '<p class="muted">สร้างเมื่อ ' + esc(thaiDate(C.dateKey(new Date(r.generatedAt)))) + ' · แอป MDD</p>' +
         '<section class="card"><h3>แบบประเมินรายวัน</h3>' +
         kv('จำนวนวันที่ตอบ', r.daysAnswered + ' / ' + r.daysInMonth + ' วัน', '') +
         kv('ค่าเฉลี่ย', fmt(ds && ds.mean), '') + kv('ต่ำสุด', fmt(ds && ds.min), '') + kv('สูงสุด', fmt(ds && ds.max), '') +
@@ -488,7 +524,7 @@
   function vDoctor() {
     var t = today();
     if (!docRange) docRange = [C.addDays(t, -29), t];
-    view.innerHTML = '<h1>สรุปให้แพทย์</h1><p class="muted no-print">เลือกช่วงวันที่ แล้วบันทึกเป็น PDF ขนาด A4</p>' +
+    view.innerHTML = pageTitle('สรุปให้แพทย์', 'pebble') + '<p class="muted no-print">เลือกช่วงวันที่ แล้วบันทึกเป็น PDF ขนาด A4</p>' +
       '<section class="card no-print"><div class="fields"><div class="field"><label for="dFrom">ตั้งแต่</label><input type="date" id="dFrom" value="' + docRange[0] + '" max="' + t + '"></div>' +
       '<div class="field"><label for="dTo">ถึง</label><input type="date" id="dTo" value="' + docRange[1] + '" max="' + t + '"></div></div>' +
       '<button class="btn" id="dGo">สร้างสรุป</button></section><div id="dOut"></div>';
@@ -534,7 +570,7 @@
   // ---------- ตั้งค่า ----------
   function vSettings() {
     var s = Q.sources;
-    view.innerHTML = '<h1>ตั้งค่า</h1>' +
+    view.innerHTML = pageTitle('ตั้งค่า', 'cloud') +
       '<section class="card"><h2>สำรองข้อมูล</h2><p class="muted">Safari อาจลบข้อมูลของเว็บที่ไม่ได้เปิดใช้นาน ควรบันทึกไฟล์สำรองไว้เป็นระยะ</p>' +
       '<button class="btn" id="bk">บันทึกไฟล์สำรอง (JSON)</button>' +
       '<label class="btn light" for="imp" style="cursor:pointer">นำเข้าไฟล์สำรอง</label><input type="file" id="imp" accept=".json,application/json" hidden></section>' +
@@ -603,15 +639,22 @@
         case 'settings': return vSettings();
         default: return vHome();
       }
-    });
+    }).then(mountTitles);
   }
-  // decor
+  // decor: จุดสีเล็ก + ฟองสีพาสเทลลอยช้าๆ
   (function () {
     var layer = document.querySelector('.deco-layer');
     var cols = ['#b9f27c', '#ffc6d9', '#bfe3ff', '#ffe08a', '#d9c8ff'];
     [[6, 16, 10], [90, 10, 14], [93, 48, 8], [3, 64, 12], [82, 86, 10], [18, 94, 8]].forEach(function (d, i) {
       var el = document.createElement('div'); el.className = 'deco';
       el.style.cssText = 'left:' + d[0] + 'vw;top:' + d[1] + 'vh;width:' + d[2] + 'px;height:' + d[2] + 'px;background:' + cols[i % 5];
+      layer.appendChild(el);
+    });
+    var bub = ['#c9f7e4', '#e4dbff', '#ffe0ea', '#d8ecff', '#fff1c2', '#ffe3d3'];
+    [[-6, 8, 120, 26, 0], [78, 22, 90, 31, -8], [-4, 44, 70, 23, -4], [84, 58, 130, 35, -15], [10, 80, 96, 29, -20], [60, 90, 64, 21, -6], [40, 2, 56, 27, -12]].forEach(function (d, i) {
+      var el = document.createElement('div'); el.className = 'bubble';
+      el.style.cssText = 'left:' + d[0] + 'vw;top:' + d[1] + 'vh;width:' + d[2] + 'px;height:' + d[2] + 'px;--c:' + bub[i % bub.length] +
+        ';animation-duration:' + d[3] + 's;animation-delay:' + d[4] + 's';
       layer.appendChild(el);
     });
   })();
