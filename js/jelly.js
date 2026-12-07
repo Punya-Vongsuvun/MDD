@@ -29,48 +29,48 @@
   var TYPES = {
     drop: {
       name: 'หยดน้ำ',
-      colors: ['#e8feff', '#6fe9ff', '#3f9bff', '#8a6bff'],
+      colors: ['#e8feff', '#4df2ff', '#2f7dff', '#9b4dff'],
       grad: [50, 62, 58],
       body: '<path d="M60 16 C62 26 94 54 94 78 A34 34 0 0 1 26 78 C26 54 58 26 60 16Z"/>',
       limbs: [{ d: 'M29 84 Q18 80 15 70', w: 6 }, { d: 'M91 84 Q102 80 105 70', w: 6, wave: [91, 84] }],
       hl: [46, 58, 9, 13, -25],
-      eyes: [[51.2, 78], [68.8, 78]], eyeStyle: 'googly',
-      mouth: [60, 92, 'small'], shadow: [60, 30]
+      eyes: [[49.8, 78], [70.2, 78]], eyeStyle: 'googly',
+      mouth: [60, 94, 'small'], shadow: [60, 30]
     },
     mochi: {
       name: 'โมจิ',
-      colors: ['#fff0fb', '#ffaee0', '#c58cff', '#7f8cff'],
+      colors: ['#fff0fb', '#ff8fd6', '#b66bff', '#5c6bff'],
       grad: [48, 52, 66],
       body: '<rect x="18" y="34" width="84" height="74" rx="30"/>',
       limbs: [{ d: 'M44 104 L44 114', w: 9 }, { d: 'M76 104 L76 114', w: 9 }, { d: 'M20 80 Q11 84 9 93', w: 6 }, { d: 'M100 80 Q109 84 111 93', w: 6 }],
       hl: [38, 50, 14, 7, -15],
-      eyes: [[51.2, 68], [68.8, 68]], eyeStyle: 'googly',
+      eyes: [[49.8, 68], [70.2, 68]], eyeStyle: 'googly',
       cheeks: [[38, 82], [82, 82]], cheekColor: '#ff6fa8',
-      mouth: [60, 82, 'small'], shadow: [60, 40], ground: 118
+      mouth: [60, 84, 'small'], shadow: [60, 40], ground: 118
     },
     yolk: {
       name: 'ไข่แดง',
-      colors: ['#fffbd6', '#fff06a', '#ffb627', '#ff6a3d'],
+      colors: ['#fffbd6', '#ffee3a', '#ffa400', '#ff4d2e'],
       grad: [50, 56, 62],
       body: '<path d="M16 80 C16 52 36 36 60 36 C84 36 104 52 104 80 C104 98 86 107 60 107 C34 107 16 98 16 80Z"/>',
       limbs: [{ d: 'M19 80 Q8 74 7 63', w: 6, wave: [19, 80] }, { d: 'M101 84 Q110 88 112 96', w: 6 }],
       hl: [42, 52, 14, 7, -18],
-      eyes: [[47, 74], [73, 74]], eyeStyle: 'closed',
-      mouth: [60, 86, 'wide'], shadow: [60, 40]
+      eyes: [[49.8, 74], [70.2, 74]], eyeStyle: 'googly',
+      mouth: [60, 89, 'wide'], shadow: [60, 40]
     },
     cloud: {
       name: 'ก้อนเมฆ',
-      colors: ['#ffffff', '#ffffff', '#a8dcff', '#8f9cff'],
+      colors: ['#ffffff', '#ffffff', '#86ccff', '#7a7dff'],
       grad: [52, 58, 64],
       body: '<circle cx="38" cy="80" r="22"/><circle cx="60" cy="64" r="28"/><circle cx="84" cy="78" r="22"/>' +
             '<rect x="30" y="72" width="62" height="34" rx="17"/>',
       hl: [50, 50, 12, 7, -15],
-      eyes: [[52.2, 78], [69.8, 78]], eyeStyle: 'googly',
-      mouth: [61, 91, 'small'], shadow: [61, 36]
+      eyes: [[50.8, 78], [71.2, 78]], eyeStyle: 'googly',
+      mouth: [61, 93, 'small'], shadow: [61, 36]
     },
     sprout: {
       name: 'ต้นอ่อน',
-      colors: ['#fbffd9', '#eaff6e', '#7fe05a', '#2fbf86'],
+      colors: ['#fbffd9', '#e6ff3d', '#5fdc3c', '#00b97a'],
       grad: [50, 64, 52],
       back: '<path d="M60 48 L60 38" stroke="#4fae4a" stroke-width="3.5" stroke-linecap="round" fill="none"/>' +
             '<path d="M60 40 C52 26 38 24 31 30 C35 41 50 46 60 40Z" fill="url(#leaf{id})"/>' +
@@ -81,38 +81,38 @@
       limbs: [{ d: 'M51 104 L49 116', w: 4.5 }, { d: 'M69 104 L71 116', w: 4.5 },
               { d: 'M30 82 Q21 80 18 72', w: 5 }, { d: 'M90 82 Q99 80 102 72', w: 5, wave: [90, 82] }],
       hl: [47, 62, 10, 7, -25],
-      eyes: [[51.2, 78], [68.8, 78]], eyeStyle: 'googly',
-      mouth: [60, 92, 'small'], shadow: [60, 30], ground: 119
+      eyes: [[49.8, 78], [70.2, 78]], eyeStyle: 'googly',
+      mouth: [60, 94, 'small'], shadow: [60, 30], ground: 119
     },
     peach: {
       name: 'ลูกพีช',
-      colors: ['#fff1ea', '#ffd27a', '#ff8a7a', '#ff5aa8'],
+      colors: ['#fff1ea', '#ffc93d', '#ff6f5e', '#ff3d9a'],
       grad: [48, 56, 64],
       body: '<path d="M60 106 C30 90 14 70 18 50 C22 33 43 29 53 40 C56 43 58 47 60 51 C62 47 64 43 67 40 C77 29 98 33 102 50 C106 70 90 90 60 106Z"/>',
       limbs: [{ d: 'M22 68 Q12 72 10 81', w: 6 }, { d: 'M98 68 Q108 62 110 52', w: 6, wave: [98, 68] }],
       hl: [34, 50, 8, 6, -30],
-      eyes: [[51.2, 66], [68.8, 66]], eyeStyle: 'googly',
-      mouth: [60, 80, 'small'], shadow: [60, 26]
+      eyes: [[49.8, 66], [70.2, 66]], eyeStyle: 'googly',
+      mouth: [60, 82, 'small'], shadow: [60, 26]
     },
     pebble: {
       name: 'ก้อนกรวด',
-      colors: ['#f0fffb', '#9effe0', '#7cb8ff', '#c58cff'],
+      colors: ['#f0fffb', '#6dffd0', '#4ea0ff', '#b46bff'],
       grad: [46, 60, 62],
       body: '<path d="M18 80 C16 58 38 44 62 44 C88 44 106 58 104 80 C102 100 84 108 60 108 C34 108 20 98 18 80Z"/>',
       limbs: [{ d: 'M44 104 L43 114', w: 9 }, { d: 'M78 104 L79 114', w: 9 }],
       hl: [40, 58, 13, 6, -12],
-      eyes: [[52.2, 75], [69.8, 75]], eyeStyle: 'googly',
-      mouth: [61, 89, 'small'], shadow: [61, 40], ground: 118
+      eyes: [[50.8, 75], [71.2, 75]], eyeStyle: 'googly',
+      mouth: [61, 91, 'small'], shadow: [61, 40], ground: 118
     },
     moon: {
       name: 'พระจันทร์เสี้ยว',
-      colors: ['#fff6dc', '#fff27a', '#ffb347', '#ff7a59'],
+      colors: ['#fff6dc', '#ffee3a', '#ff9f1c', '#ff5c45'],
       grad: [40, 64, 64],
       body: '<path d="' + crescentPath([54, 70], 40, [88, 56], 28) + '"/>',
       limbs: [{ d: 'M17 80 Q7 75 6 65', w: 5.5, wave: [17, 80] }],
       hl: [32, 54, 7, 11, 25],
-      eyes: [[31, 76], [46, 76]], eyeStyle: 'googly', eyeR: 7.2,
-      mouth: [38, 89, 'small'], shadow: [52, 32]
+      eyes: [[30, 76], [47, 76]], eyeStyle: 'googly', eyeR: 8.4,
+      mouth: [38, 91, 'small'], shadow: [52, 32]
     }
   };
   var ORDER = ['drop', 'mochi', 'yolk', 'cloud', 'sprout', 'peach', 'pebble', 'moon'];
@@ -135,7 +135,7 @@
              '<path class="j-eye-calm" d="M-4.4 0 Q0 1.6 4.4 0" stroke="' + INK + '" stroke-width="2.2" stroke-linecap="round" fill="none"/>';
     }
     // ตาโปนกลม: ตาขาว + ลูกตาดำที่เลื่อนมองตามนิ้ว
-    var r = t.eyeR || 8.6, pr = r * 0.54;
+    var r = t.eyeR || 10, pr = r * 0.54;
     return '<g class="j-lid">' +
       '<ellipse cy="' + (r * 0.28).toFixed(2) + '" rx="' + r + '" ry="' + r + '" fill="#2a2438" opacity=".22" filter="url(#soft' + id + ')"/>' +
       '<circle r="' + r + '" fill="#fff"/>' +
@@ -174,10 +174,10 @@
       '<radialGradient id="s' + id + '" gradientUnits="userSpaceOnUse" cx="' + (g[0] - 4) + '" cy="' + (g[1] - 10) + '" r="' + (g[2] * 0.95) + '">' +
       '<stop offset=".55" stop-color="' + c[3] + '" stop-opacity="0"/><stop offset="1" stop-color="#3a2a66" stop-opacity=".26"/></radialGradient>' +
       // ผิวนุ่มฟู: ขอบตัวสั่นเล็กน้อยด้วย noise แล้วเบลอบางๆ
-      '<filter id="fur' + id + '" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">' +
-      '<feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="' + seed + '" result="n"/>' +
-      '<feDisplacementMap in="SourceGraphic" in2="n" scale="4.5" xChannelSelector="R" yChannelSelector="G" result="d"/>' +
-      '<feGaussianBlur in="d" stdDeviation=".7"/></filter>' +
+      '<filter id="fur' + id + '" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">' +
+      '<feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="3" seed="' + seed + '" result="n"/>' +
+      '<feDisplacementMap in="SourceGraphic" in2="n" scale="7.5" xChannelSelector="R" yChannelSelector="G" result="d"/>' +
+      '<feGaussianBlur in="d" stdDeviation=".9"/></filter>' +
       '<filter id="blur' + id + '" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.4"/></filter>' +
       '<filter id="soft' + id + '" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.2"/></filter>' +
       '<filter id="shd' + id + '" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="3.2"/></filter>' +

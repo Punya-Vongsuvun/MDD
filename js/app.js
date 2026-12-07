@@ -307,7 +307,10 @@
       var part = 0; C.items8q(Q, session.answers).forEach(function (it) { if (session.answers[it.id] in it.scores) part += it.scores[session.answers[it.id]]; });
       if (part >= 1) trigger = true;
     }
+    var sid = session.sid;
     var next = function () {
+      // ออกจากหน้าคำถามไปแล้ว (เช่น กดแท็บอื่นเร็วๆ) → ไม่แสดงข้อถัดไปทับหน้าใหม่
+      if (!session || session.sid !== sid || !view.querySelector('#quizRoot[data-sid="' + sid + '"]')) return;
       var items = sessionItems();
       if (session.idx < items.length - 1) { session.idx++; renderQuiz(); } else finishQuiz();
     };
