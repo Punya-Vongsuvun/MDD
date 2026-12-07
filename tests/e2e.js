@@ -1,0 +1,311 @@
+// ทดสอบทั้งแอปด้วย Playwright (Chromium) — เสิร์ฟไฟล์ผ่าน route interception ไม่ต้องเปิดเซิร์ฟเวอร์
+// รัน: node tests/e2e.js <โฟลเดอร์เก็บภาพ>
+'use strict';
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+const ORIGIN = 'https://mdd.test';
+const OUT = process.argv[2] || '/tmp';
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+
+let fails = 0;
+const ok = (c, m) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
+
+async function newApp(browser, opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 1, hasTouch: true, acceptDownloads: true });
+  const external = [];
+  await ctx.route('**/*', (route) => {
+    const u = new URL(route.request().url());
+    if (u.origin !== ORIGIN) { external.push(u.href); return route.abort(); }
+    let f = path.join(ROOT, decodeURIComponent(u.pathname));
+    if (u.pathname.endsWith('/')) f = path.join(f, 'index.html');
+    if (!f.startsWith(ROOT) || !fs.existsSync(f)) return route.fulfill({ status: 404, body: 'nf' });
+    route.fulfill({ status: 200, body: fs.readFileSync(f), headers: { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' } });
+  });
+  const page = await ctx.newPage();
+  if (opts.time) await page.clock.install({ time: new Date(opts.time) });
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  return { ctx, page, errs, external };
+}
+const wait = (p, ms) => p.waitForTimeout(ms);
+async function noOverflow(page, name) {
+  const sw = await page.evaluate(() => document.documentElement.scrollWidth);
+  ok(sw <= 430, `430px no horizontal overflow: ${name} (scrollWidth ${sw})`);
+}
+async function answer(page, values) { // กดตัวเลือกตามค่า data-v ทีละข้อ
+  for (const v of values) {
+    await page.locator(`.opt[data-v="${v}"]`).first().click();
+    await wait(page, 300);
+    if (await page.locator('.sheet').count()) { // การ์ดช่วยเหลือระหว่างทำ
+      await page.locator('.sheet [data-v="go"]').click();
+    }
+    await wait(page, 320);
+  }
+}
+async function seed(page, daily, assessments, meta) {
+  await page.evaluate(async ([daily, as, meta]) => {
+    for (const d of daily) await DB.put('daily', d);
+    for (const a of as) await DB.put('assessments', a);
+    for (const [k, v] of Object.entries(meta || {})) await DB.setMeta(k, v);
+  }, [daily, assessments, meta]);
+}
+
+(async () => {
+  const browser = await chromium.launch();
+
+  // ===== 1) Onboarding → หน้าหลัก → รายวัน → 9Q → 8Q =====
+  {
+    const { ctx, page, errs, external } = await newApp(browser, { time: '2026-12-07T09:00:00' });
+    await page.goto(ORIGIN + '/');
+    await wait(page, 600);
+    ok(page.url().endsWith('#/onboarding'), 'first open → onboarding');
+    ok(await page.locator('.ob-page').count() === 3, 'onboarding has 3 pages');
+    ok(await page.locator('#obDots span').count() === 3, 'onboarding has 3 dots');
+    ok(await page.locator('#obStage .jelly--drop').count() === 1, 'page 1 featured jelly = drop');
+    await page.screenshot({ path: OUT + '/01-onboarding.png' });
+    await noOverflow(page, 'onboarding');
+    await page.locator('#obNext').click(); await wait(page, 700);
+    ok(await page.locator('#obStage .jelly--mochi').count() === 1, 'page 2 featured jelly = mochi');
+    // ปัดด้วยการเลื่อน track
+    await page.evaluate(() => { const t = document.getElementById('obTrack'); t.scrollTo({ left: t.clientWidth * 2 }); });
+    await wait(page, 700);
+    ok(await page.locator('#obStage .jelly--yolk').count() === 1, 'swipe to page 3 → featured jelly = yolk');
+    ok((await page.locator('#obNext').textContent()) === 'เริ่มใช้งาน', 'last page button = เริ่มใช้งาน');
+    ok((await page.locator('.ob-page').nth(2).textContent()).includes('แอปนี้ใช้ติดตามอาการ ไม่ใช่การวินิจฉัย และไม่ใช้แทนการพบแพทย์'), 'onboarding page 3 shows disclaimer');
+    await page.locator('#obNext').click(); await wait(page, 600);
+    ok(page.url().endsWith('#/home'), 'finish onboarding → home');
+    ok(await page.locator('#homeCluster .jelly').count() === 8, 'home shows all 8 jellies');
+    ok(await page.locator('#helpFab').isVisible(), 'help button visible on home');
+    await page.screenshot({ path: OUT + '/02-home-empty.png', fullPage: true });
+    await noOverflow(page, 'home');
+
+    // รายวัน
+    await page.locator('a[href="#/quiz/daily"]').click(); await wait(page, 400);
+    ok(await page.locator('.opt').count() === 5, 'daily: 5 options (1–5)');
+    ok((await page.locator('.opt').first().textContent()).includes('ไม่มีเลย') && (await page.locator('.opt').last().textContent()).includes('เป็นเกือบทั้งวัน'), 'daily: anchor labels on 1 and 5');
+    ok((await page.locator('.qtext').textContent()) === 'ไม่สบายใจ เซ็ง ทุกข์ใจ เศร้า ท้อแท้ ซึม หงอย', 'daily item 1 text verbatim');
+    ok((await page.textContent('#view')).includes('ฉบับรายวันเป็นการปรับช่วงเวลาตามงานวิจัย ไม่ใช่ฉบับทางการของกรมสุขภาพจิต'), 'daily: official-status notice shown');
+    ok(await page.locator('.companion').count() === 1, 'quiz: companion jelly in corner');
+    ok(await page.locator('#helpFab').isVisible(), 'help button visible on quiz');
+    await page.screenshot({ path: OUT + '/03-quiz-daily.png', fullPage: true });
+    await noOverflow(page, 'quiz');
+    await answer(page, [3]);
+    // ย้อนกลับ
+    await page.locator('#qBack').click(); await wait(page, 200);
+    ok((await page.locator('.opt[aria-pressed="true"]').getAttribute('data-v')) === '3', 'back keeps previous answer');
+    await answer(page, [3, 4]);
+    ok(await page.locator('.saving .jelly.is-hop').count() === 1, 'saving page: jelly hopping in center');
+    await page.screenshot({ path: OUT + '/04-saving.png' });
+    await wait(page, 1500);
+    ok(page.url().endsWith('#/result'), 'daily → result');
+    ok((await page.textContent('#view')).includes('6 ธันวาคม 2569'), 'daily record dated yesterday (6 ธ.ค. 2569)');
+    await page.goto(ORIGIN + '/#/home'); await wait(page, 400);
+    ok((await page.textContent('#view')).includes('แก้ไขคำตอบ'), 'home: daily answered → edit button');
+    // ตอบซ้ำวันเดียวกัน = แก้ของเดิม
+    await page.locator('a[href="#/quiz/daily"]').click(); await wait(page, 400);
+    ok((await page.locator('.opt[aria-pressed="true"]').getAttribute('data-v')) === '3', 'edit: previous answer pre-selected');
+    await answer(page, [5, 5]); await wait(page, 1500);
+    const dailyRows = await page.evaluate(() => DB.all('daily'));
+    ok(dailyRows.length === 1 && dailyRows[0].total === 10 && dailyRows[0].date === '2026-12-06', 'same-day re-answer edits existing record (1 row, total 10)');
+
+    // 9Q = 7 → ไม่เปิด 8Q
+    await page.goto(ORIGIN + '/#/quiz/9q'); await wait(page, 400);
+    ok(await page.locator('.opt').count() === 4, '9Q: 4 options');
+    await page.screenshot({ path: OUT + '/05-quiz-9q.png', fullPage: true });
+    await answer(page, [3, 3, 1, 0, 0, 0, 0, 0, 0]); await wait(page, 1500);
+    ok(page.url().endsWith('#/result'), '9Q total 7 → result (no 8Q)');
+    ok((await page.textContent('#view')).includes('มีอาการของโรคซึมเศร้าระดับน้อย'), '9Q 7 → ระดับน้อย');
+    ok(!(await page.locator('.help-card').count()), '9Q 7 with item9=0 → no help card');
+    ok(!(await page.evaluate(() => Jelly.isCalm())), 'result not calm → jellies play');
+    await wait(page, 200);
+    const airborne = await page.evaluate(() => [...document.querySelectorAll('#resCluster .j-bounce')].filter(g => /translate\(\S+ (\d+)/.test(g.getAttribute('transform') || '') && +(g.getAttribute('transform').match(/translate\(\S+ ([\d.]+)/)[1]) < 105).length);
+    ok(airborne === 8, 'result: all 8 jellies jump together (' + airborne + ' airborne)');
+    const fps = await page.evaluate(() => new Promise(res => { Jelly.jumpAll(); let n = 0, t0 = performance.now(), worst = 0, prev = t0;
+      (function f(t) { n++; worst = Math.max(worst, t - prev); prev = t; if (t - t0 < 1500) requestAnimationFrame(f); else res([n * 1000 / (t - t0), worst]); })(t0); }));
+    ok(fps[0] > 55, 'result page animation fps ' + fps[0].toFixed(1) + ' (worst frame ' + fps[1].toFixed(1) + 'ms)');
+    await page.screenshot({ path: OUT + '/06-result-9q.png', fullPage: true });
+
+    // 9Q = 8 และข้อ 9 = 1 → การ์ดช่วยเหลือทันที + เปิด 8Q อัตโนมัติ
+    await page.goto(ORIGIN + '/#/quiz/9q'); await wait(page, 400);
+    for (const v of [3, 3, 1, 0, 0, 0, 0, 0]) { await page.locator(`.opt[data-v="${v}"]`).click(); await wait(page, 320); }
+    await page.locator('.opt[data-v="1"]').click(); await wait(page, 400);
+    ok(await page.locator('.sheet').count() === 1, '9Q item 9 > 0 → help sheet immediately');
+    ok(await page.locator('.sheet a[href="tel:1323"]').count() === 1 && await page.locator('.sheet a[href="tel:1669"]').count() === 1, 'help sheet has tel:1323 and tel:1669');
+    ok(await page.evaluate(() => Jelly.isCalm()), 'jellies calm while help card shown');
+    await page.screenshot({ path: OUT + '/07-help-sheet.png' });
+    await page.locator('.sheet [data-v="go"]').click(); await wait(page, 1700);
+    ok(page.url().endsWith('#/quiz/8q'), '9Q total 8 → 8Q opens automatically');
+    ok((await page.textContent('#view')).includes('ผล 9Q มากกว่า 7'), '8Q shows why it opened');
+    await page.screenshot({ path: OUT + '/08-quiz-8q.png', fullPage: true });
+    // 8Q: ข้อ1 ไม่ใช่, ข้อ2 ไม่ใช่, ข้อ3 ใช่ → 3a ไม่ได้ → ...
+    await answer(page, ['no', 'no', 'yes']);
+    ok((await page.locator('.qtext').textContent()).startsWith('ท่านสามารถควบคุมความอยากฆ่าตัวตาย'), '8Q item 3 yes → 3a asked');
+    ok(await page.locator('.opt').count() === 2 && (await page.locator('.opt').first().textContent()).includes('ได้'), '3a options ได้/ไม่ได้');
+    await answer(page, ['cannot', 'no', 'no', 'no', 'yes', 'no']); await wait(page, 1500);
+    ok(page.url().endsWith('#/result'), '8Q → result');
+    const resTxt = await page.textContent('#view');
+    const last8 = (await page.evaluate(() => DB.all('assessments'))).filter(a => a.type === '8q').pop();
+    ok(last8.total === 24 && resTxt.includes('24') && resTxt.includes('แนวโน้มที่จะฆ่าตัวตายระดับรุนแรง'), '8Q 3(6)+3a ไม่ได้(8)+7(10)=24 → ระดับรุนแรง');
+    ok(await page.locator('.help-card a[href="tel:1323"]').count() === 1, 'result shows help card with call buttons');
+    ok(await page.evaluate(() => Jelly.isCalm()), 'result with help card/severe → jellies calm');
+    ok(resTxt.includes('ช่วงเวลาที่ถามย้อนหลัง') && resTxt.includes('กรมสุขภาพจิต'), 'result shows source info');
+    await page.screenshot({ path: OUT + '/09-result-8q.png', fullPage: true });
+    await noOverflow(page, 'result');
+    const as = await page.evaluate(() => DB.all('assessments'));
+    ok(as.length === 3 && as[2].type === '8q' && as[2].linkedTo === as[1].id, '8Q saved and linked to its 9Q');
+
+    // 8Q ข้อ 3 ไม่ใช่ → ไม่ถาม 3a (ผ่าน core test แล้ว) / หน้าหลักแสดงคะแนนล่าสุด
+    await page.goto(ORIGIN + '/#/home'); await wait(page, 500);
+    const homeTxt = await page.textContent('#view');
+    ok(homeTxt.includes('ครั้งถัดไปในอีก') && homeTxt.includes('14'), 'home: 9Q card shows days remaining (14)');
+    ok(await page.evaluate(() => Jelly.isCalm()), 'home calm when latest result severe');
+    await page.screenshot({ path: OUT + '/10-home.png', fullPage: true });
+
+    // หน้าติดตาม
+    await page.goto(ORIGIN + '/#/track'); await wait(page, 800);
+    ok(await page.locator('canvas').count() === 3, 'track: 3 charts (daily/9Q/8Q)');
+    for (const r of ['30', '90', 'all', '14']) { await page.locator(`#rangeSeg button[data-v="${r}"]`).click(); await wait(page, 300); }
+    ok(await page.locator('#rangeSeg button[aria-pressed="true"]').getAttribute('data-v') === '14', 'track: range buttons work');
+    await wait(page, 600);
+    await page.screenshot({ path: OUT + '/11-track.png', fullPage: true });
+    await noOverflow(page, 'track');
+
+    // หน้าอื่นๆ มีปุ่มช่วยเหลือ
+    for (const h of ['#/monthly', '#/doctor', '#/settings']) {
+      await page.goto(ORIGIN + '/' + h); await wait(page, 600);
+      ok(await page.locator('#helpFab').isVisible(), 'help button visible on ' + h);
+      await noOverflow(page, h);
+    }
+    ok(errs.length === 0, 'flow 1: no console errors ' + JSON.stringify(errs));
+    ok(external.length === 0, 'flow 1: no requests outside the app ' + JSON.stringify(external));
+    await ctx.close();
+  }
+
+  // ===== 2) รายงานรายเดือน: ข้ามปี + เดือนไม่มีข้อมูล + PDF =====
+  {
+    const { ctx, page, errs } = await newApp(browser, { time: '2026-12-20T09:00:00' });
+    await page.goto(ORIGIN + '/'); await wait(page, 500);
+    await seed(page,
+      [{ date: '2026-11-10', total: 8 }, { date: '2026-11-11', total: 6 }, { date: '2026-12-30', total: 6 }, { date: '2026-12-31', total: 4 }],
+      [{ type: '9q', date: '2026-11-12', at: '2026-11-12T09:00:00Z', total: 14, level: 'moderate', label: 'มีอาการของโรคซึมเศร้าระดับปานกลาง', helpCard: false, severe: false },
+       { type: '9q', date: '2026-12-26', at: '2026-12-26T09:00:00Z', total: 9, level: 'mild', label: 'มีอาการของโรคซึมเศร้าระดับน้อย', helpCard: true, severe: false },
+       { type: '8q', date: '2026-12-26', at: '2026-12-26T09:05:00Z', total: 1, level: 'mild', label: 'แนวโน้มที่จะฆ่าตัวตายระดับน้อย', helpCard: true, severe: false }],
+      { onboarded: true, startDate: '2026-10-15' });
+    // เปิดแอปอีกครั้งหลังขึ้นปีใหม่
+    await page.clock.setFixedTime(new Date('2027-01-03T08:00:00'));
+    await page.goto(ORIGIN + '/#/monthly'); await page.reload(); await wait(page, 800); // เปิดแอปใหม่
+    const reps = await page.evaluate(() => DB.all('reports'));
+    ok(JSON.stringify(reps.map(r => r.month)) === JSON.stringify(['2026-10', '2026-11', '2026-12']), 'reports auto-generated after month end incl. cross-year: ' + reps.map(r => r.month));
+    const oct = reps[0], dec = reps[2];
+    ok(oct.daysAnswered === 0 && oct.dailyStats === null && oct.q9.length === 0, 'empty month (Oct) report: 0 days, no stats');
+    ok(dec.daysAnswered === 2 && dec.daysInMonth === 31 && dec.dailyStats.mean === 5, 'Dec report: 2/31 days, mean 5');
+    ok(dec.compare.dailyMean.result === 'better' && dec.compare.q9Last.result === 'better', 'Dec vs Nov: better (7→5, 14→9)');
+    ok(dec.risk.length === 1 && dec.risk[0].date === '2026-12-26', 'Dec risk day 26 Dec');
+    await page.screenshot({ path: OUT + '/12-monthly-list.png', fullPage: true });
+    // เปิดซ้ำไม่สร้างซ้ำ
+    await page.reload(); await wait(page, 600);
+    ok((await page.evaluate(() => DB.all('reports'))).length === 3, 'reopen: no duplicate reports');
+    await page.goto(ORIGIN + '/#/monthly/2026-12'); await wait(page, 900);
+    const mt = await page.textContent('#view');
+    ok(mt.includes('2 / 31 วัน') && mt.includes('ดีขึ้น') && mt.includes('วันที่มีสัญญาณเสี่ยง'), 'monthly detail content');
+    ok(await page.locator('canvas').count() === 3, 'monthly detail: charts');
+    await page.screenshot({ path: OUT + '/13-monthly-detail.png', fullPage: true });
+    await noOverflow(page, 'monthly detail');
+    await page.goto(ORIGIN + '/#/monthly/2026-10'); await wait(page, 700);
+    ok((await page.textContent('#view')).includes('0 / 31 วัน'), 'empty month detail renders');
+    await page.goto(ORIGIN + '/#/monthly/2026-12'); await wait(page, 900);
+    await page.evaluate(() => Charts.freezeForPrint(document.getElementById('view')));
+    await page.emulateMedia({ media: 'print' });
+    const pdf = await page.pdf({ preferCSSPageSize: true });
+    fs.writeFileSync(OUT + '/monthly-2026-12.pdf', pdf);
+    await page.emulateMedia({ media: 'screen' });
+    ok(pdf.length > 10000, 'monthly PDF generated (' + pdf.length + ' bytes)');
+
+    // สรุปให้แพทย์
+    await page.goto(ORIGIN + '/#/doctor'); await wait(page, 600);
+    await page.fill('#dFrom', '2026-11-01'); await page.fill('#dTo', '2026-12-31');
+    await page.locator('#dGo').click(); await wait(page, 900);
+    const dt = await page.textContent('#dOut');
+    ok(dt.includes('61 วัน') && dt.includes('ตารางคะแนน') && dt.includes('แนวโน้ม') && dt.includes('วันที่มีสัญญาณเสี่ยง'), 'doctor summary content');
+    ok(await page.locator('#dOut canvas').count() === 3, 'doctor summary charts');
+    ok(await page.locator('#dOut table.t tr').count() >= 8, 'doctor score table rows');
+    await page.screenshot({ path: OUT + '/14-doctor.png', fullPage: true });
+    await noOverflow(page, 'doctor');
+    await page.evaluate(() => Charts.freezeForPrint(document.getElementById('view')));
+    await page.emulateMedia({ media: 'print' });
+    const pdf2 = await page.pdf({ preferCSSPageSize: true });
+    fs.writeFileSync(OUT + '/doctor.pdf', pdf2);
+    ok(pdf2.length > 10000, 'doctor PDF generated (' + pdf2.length + ' bytes)');
+    await page.emulateMedia({ media: 'screen' });
+
+    // สำรอง → ลบ (2 ชั้น) → นำเข้า
+    await page.goto(ORIGIN + '/#/settings'); await wait(page, 500);
+    await page.screenshot({ path: OUT + '/15-settings.png', fullPage: true });
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#bk').click()]);
+    const bkPath = OUT + '/backup.json';
+    await dl.saveAs(bkPath);
+    const bk = JSON.parse(fs.readFileSync(bkPath, 'utf8'));
+    ok(bk.format === 'mdd-backup' && bk.daily.length === 4 && bk.assessments.length === 3 && bk.reports.length === 3, 'backup file has all data');
+    await page.locator('#del').click(); await wait(page, 200);
+    ok(await page.locator('.sheet').count() === 1, 'delete: first confirmation');
+    await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 200);
+    ok((await page.textContent('.sheet')).includes('ยืนยันอีกครั้ง'), 'delete: second confirmation');
+    await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 700);
+    ok((await page.evaluate(() => DB.all('daily'))).length === 0 && page.url().endsWith('#/onboarding'), 'delete all → empty → onboarding');
+    // ยกเลิกชั้นที่ 2 ไม่ลบ (ทดสอบแยก)
+    await page.evaluate(async () => { await DB.setMeta('onboarded', true); await DB.put('daily', { date: '2026-12-01', total: 4 }); });
+    await page.goto(ORIGIN + '/#/settings'); await wait(page, 500);
+    await page.locator('#del').click(); await wait(page, 200);
+    await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 200);
+    await page.locator('.sheet [data-v="cancel"]').click(); await wait(page, 300);
+    ok((await page.evaluate(() => DB.all('daily'))).length === 1, 'cancel at 2nd confirmation keeps data');
+    // นำเข้า
+    await page.setInputFiles('#imp', bkPath); await wait(page, 400);
+    ok((await page.textContent('.sheet')).includes('รายวัน 4 วัน'), 'import: confirmation shows counts');
+    await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 600);
+    await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 600);
+    const after = await page.evaluate(async () => [(await DB.all('daily')).length, (await DB.all('assessments')).length, (await DB.all('reports')).length]);
+    ok(JSON.stringify(after) === '[4,3,3]', 'import restores data ' + JSON.stringify(after));
+    // ไฟล์ผิดรูปแบบ
+    const badPath = OUT + '/bad.json'; fs.writeFileSync(badPath, '{"hello":1}');
+    await page.goto(ORIGIN + '/#/settings'); await wait(page, 400);
+    await page.setInputFiles('#imp', badPath); await wait(page, 400);
+    ok((await page.textContent('.sheet')).includes('นำเข้าไม่ได้'), 'invalid backup rejected');
+    ok(errs.length === 0, 'flow 2: no console errors ' + JSON.stringify(errs));
+    await ctx.close();
+  }
+
+  // ===== 3) 9Q ครบ 14 วัน → แจ้งเตือนในแอป =====
+  {
+    const { ctx, page } = await newApp(browser, { time: '2026-12-20T09:00:00' });
+    await page.goto(ORIGIN + '/'); await wait(page, 400);
+    await seed(page, [], [{ type: '9q', date: '2026-12-06', at: '2026-12-06T09:00:00Z', total: 3, level: 'none_or_minimal', label: 'x', helpCard: false, severe: false }], { onboarded: true, startDate: '2026-12-01' });
+    await page.goto(ORIGIN + '/#/home'); await wait(page, 500);
+    ok((await page.textContent('#view')).includes('ถึงเวลาทำแบบประเมิน 9Q'), '9Q due banner after 14 days');
+    await page.clock.setFixedTime(new Date('2026-12-19T09:00:00'));
+    await page.reload(); await wait(page, 500);
+    ok(!(await page.textContent('#view')).includes('ถึงเวลาทำแบบประเมิน 9Q') && (await page.textContent('#view')).includes('ครั้งถัดไปในอีก'), 'day 13: not due, 1 day remaining');
+    await ctx.close();
+  }
+
+  // ===== 4) ลดการเคลื่อนไหว =====
+  {
+    const { ctx, page } = await newApp(browser);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(ORIGIN + '/'); await wait(page, 400);
+    await seed(page, [], [], { onboarded: true, startDate: '2026-12-01' });
+    await page.goto(ORIGIN + '/#/home'); await wait(page, 400);
+    const an = await page.evaluate(() => getComputedStyle(document.querySelector('#homeCluster .j-float')).animationName);
+    ok(an === 'none', 'reduced motion on home: floating off');
+    await page.evaluate(() => Jelly.jumpAll()); await wait(page, 250);
+    ok(!(await page.evaluate(() => [...document.querySelectorAll('.j-bounce')].some(g => g.getAttribute('transform')))), 'reduced motion: no jump');
+    await ctx.close();
+  }
+
+  await browser.close();
+  console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
+  process.exit(fails ? 1 : 0);
+})();

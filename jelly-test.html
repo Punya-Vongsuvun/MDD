@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#efeff2">
+<title>ทดสอบตัวเยลลี่</title>
+<link rel="stylesheet" href="css/jelly.css">
+<style>
+  :root {
+    --bg: #efeff2;
+    --ink: #111114;
+    --muted: #8a8a93;
+    --card: #ffffff;
+    --radius: 28px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Sukhumvit Set", "Noto Sans Thai", "Thonburi", sans-serif;
+    color: var(--ink);
+    background-color: var(--bg);
+    background-image: radial-gradient(rgba(17, 17, 20, .07) 1.1px, transparent 1.6px);
+    background-size: 18px 18px;
+    min-height: 100vh;
+    padding: calc(env(safe-area-inset-top) + 20px) calc(env(safe-area-inset-right) + 20px)
+             calc(env(safe-area-inset-bottom) + 28px) calc(env(safe-area-inset-left) + 20px);
+    overflow-x: hidden;
+  }
+  .deco { position: fixed; border-radius: 50%; pointer-events: none; opacity: .55; z-index: 0; }
+  main { position: relative; z-index: 1; max-width: 430px; margin: 0 auto; }
+  .badge {
+    display: inline-block; transform: rotate(-4deg);
+    background: linear-gradient(90deg, #b9f27c, #3fcf8e);
+    color: #0f2e1c; font-weight: 700; font-size: 14px;
+    padding: 6px 14px; border-radius: 999px;
+  }
+  h1 { font-size: 32px; line-height: 1.2; margin: 14px 0 6px; font-weight: 800; }
+  h2 { font-size: 20px; margin: 0 0 4px; font-weight: 800; }
+  .muted { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0; }
+  .card { background: var(--card); border-radius: var(--radius); padding: 20px; margin-top: 18px; box-shadow: 0 1px 0 rgba(0,0,0,.03); }
+
+  .cluster { position: relative; height: 210px; margin-top: 40px; }
+  .cluster .jelly { position: absolute; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 4px; margin-top: 12px; }
+  .cell { text-align: center; font-size: 12px; color: var(--muted); }
+  .cell .jelly { width: 100%; height: auto; aspect-ratio: 1; }
+
+  .btn {
+    display: block; width: 100%; min-height: 56px; border: 0; border-radius: 999px;
+    background: var(--ink); color: #fff; font: inherit; font-size: 17px; font-weight: 700;
+    margin-top: 14px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .btn:active { transform: scale(.98); }
+  .btn-text {
+    display: block; width: 100%; min-height: 48px; border: 0; background: none;
+    color: var(--muted); font: inherit; font-size: 16px; margin-top: 4px; cursor: pointer;
+  }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; }
+  .row + .row { border-top: 1px solid #f0f0f3; }
+  .seg { display: flex; background: #f0f0f3; border-radius: 999px; padding: 4px; }
+  .seg button {
+    border: 0; background: none; font: inherit; font-size: 14px; color: var(--muted);
+    padding: 10px 12px; border-radius: 999px; min-height: 40px; cursor: pointer; white-space: nowrap;
+  }
+  .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+
+  .stage { position: relative; height: 220px; display: flex; align-items: center; justify-content: center; touch-action: pan-y; }
+  .stage .jelly { width: 180px; height: 180px; transition: transform .35s cubic-bezier(.3,1.4,.5,1), opacity .25s; }
+  .stage .jelly.enter { transform: scale(.6); opacity: 0; }
+  .stage .jelly.leave { position: absolute; transform: scale(.6); opacity: 0; }
+  .dots { display: flex; gap: 8px; justify-content: center; }
+  .dots span { width: 8px; height: 8px; border-radius: 999px; background: #d6d6dc; transition: width .25s, background .25s; }
+  .dots span.on { width: 22px; background: var(--ink); }
+  .fname { text-align: center; font-weight: 700; margin: 6px 0 10px; }
+  .fps { font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <span class="badge">หน้าทดสอบ</span>
+  <h1>ตัวเยลลี่ทั้ง 8 ตัว</h1>
+  <p class="muted">แตะที่ตัวเพื่อให้เด้ง · แตะหรือลากนิ้วบนจอ ลูกตาจะมองตาม</p>
+
+  <div class="cluster" id="cluster" aria-label="ตัวเยลลี่รวมกลุ่ม"></div>
+
+  <section class="card">
+    <h2>รายตัว</h2>
+    <p class="muted">หยดน้ำ · โมจิ · ไข่แดง · ก้อนเมฆ · ต้นอ่อน · ลูกพีช · ก้อนกรวด · พระจันทร์เสี้ยว</p>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section class="card">
+    <h2>ทดสอบการเคลื่อนไหว</h2>
+    <button class="btn" id="jump">จำลอง "ตอบแบบประเมินเสร็จ"</button>
+    <div class="row" style="margin-top:8px">
+      <span>โหมดสงบ<br><span class="muted">หน้าที่มีการ์ดช่วยเหลือ/ผลรุนแรง</span></span>
+      <div class="seg" id="calmSeg">
+        <button data-v="off" aria-pressed="true">ปกติ</button>
+        <button data-v="on" aria-pressed="false">สงบ</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>ลดการเคลื่อนไหว<br><span class="muted" id="rmState"></span></span>
+      <div class="seg" id="rmSeg">
+        <button data-v="auto" aria-pressed="true">ตามเครื่อง</button>
+        <button data-v="on" aria-pressed="false">เปิด</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>เฟรมเรต</span>
+      <span class="muted fps" id="fps">–</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>ตัวเด่นหน้า Onboarding</h2>
+    <p class="muted">ปัดซ้าย/ขวา หรือกดปุ่ม เพื่อเปลี่ยนตัวเด่นตามหน้า</p>
+    <div class="stage" id="stage"></div>
+    <div class="fname" id="fname"></div>
+    <div class="dots" id="dots"></div>
+    <button class="btn" id="next">ถัดไป</button>
+    <button class="btn-text" id="prev">ย้อนกลับ</button>
+  </section>
+</main>
+
+<script src="js/jelly.js"></script>
+<script>
+(function () {
+  'use strict';
+  // จุดกลมสีประดับพื้นหลัง
+  var decoColors = ['#b9f27c', '#ffc6d9', '#bfe3ff', '#ffe08a', '#d9c8ff'];
+  [[6, 14, 10], [88, 9, 14], [92, 46, 8], [4, 62, 12], [80, 84, 10], [20, 92, 8]].forEach(function (d, i) {
+    var el = document.createElement('div');
+    el.className = 'deco';
+    el.style.cssText = 'left:' + d[0] + 'vw;top:' + d[1] + 'vh;width:' + d[2] + 'px;height:' + d[2] + 'px;background:' + decoColors[i % 5];
+    document.body.appendChild(el);
+  });
+
+  // กลุ่ม 8 ตัว (แถวหลัง 4 ตัว แถวหน้า 4 ตัว)
+  var layout = [
+    ['cloud', 2, 8, 92], ['moon', 27, 0, 88], ['sprout', 52, 2, 92], ['pebble', 75, 10, 90],
+    ['mochi', -2, 92, 104], ['drop', 23, 84, 108], ['yolk', 49, 88, 106], ['peach', 73, 92, 104]
+  ];
+  var cluster = document.getElementById('cluster');
+  layout.forEach(function (p, i) {
+    var el = Jelly.create(p[0], { size: p[3] });
+    el.style.left = p[1] + '%';
+    el.style.top = p[2] + 'px';
+    el.style.zIndex = i < 4 ? 1 : 2;
+    cluster.appendChild(el);
+  });
+
+  var grid = document.getElementById('grid');
+  Jelly.types.forEach(function (t) {
+    var cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.appendChild(Jelly.create(t));
+    var label = document.createElement('div');
+    label.textContent = Jelly.name(t);
+    cell.appendChild(label);
+    grid.appendChild(cell);
+  });
+
+  document.getElementById('jump').addEventListener('click', function () { Jelly.jumpAll(); });
+
+  function seg(id, fn) {
+    var root = document.getElementById(id);
+    root.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      root.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      fn(b.dataset.v);
+    });
+  }
+  seg('calmSeg', function (v) { Jelly.setCalm(v === 'on'); });
+  var rmState = document.getElementById('rmState');
+  function showRm() {
+    var sys = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    rmState.textContent = 'ค่าของเครื่อง: ' + (sys ? 'เปิด' : 'ปิด') + ' · ตอนนี้: ' + (Jelly.isReducedMotion() ? 'เหลือแค่กะพริบตา' : 'เคลื่อนไหวปกติ');
+  }
+  seg('rmSeg', function (v) { Jelly.setReducedMotion(v === 'on' ? true : null); showRm(); });
+  showRm();
+
+  // ตัวเด่น Onboarding
+  var stage = document.getElementById('stage');
+  var dots = document.getElementById('dots');
+  var fname = document.getElementById('fname');
+  var pages = ['drop', 'mochi', 'yolk', 'cloud'];
+  var idx = 0, current = null;
+  pages.forEach(function () { dots.appendChild(document.createElement('span')); });
+  function show(i) {
+    idx = (i + pages.length) % pages.length;
+    var el = Jelly.create(pages[idx]);
+    if (current) {
+      var old = current;
+      old.classList.add('leave');
+      setTimeout(function () { Jelly.destroy(old); }, 300);
+      el.classList.add('enter');
+      requestAnimationFrame(function () { requestAnimationFrame(function () { el.classList.remove('enter'); }); });
+    }
+    stage.appendChild(el);
+    current = el;
+    fname.textContent = Jelly.name(pages[idx]);
+    Array.prototype.forEach.call(dots.children, function (d, k) { d.classList.toggle('on', k === idx); });
+  }
+  show(0);
+  document.getElementById('next').addEventListener('click', function () { show(idx + 1); });
+  document.getElementById('prev').addEventListener('click', function () { show(idx - 1); });
+  var sx = null;
+  stage.addEventListener('pointerdown', function (e) { sx = e.clientX; });
+  stage.addEventListener('pointerup', function (e) {
+    if (sx === null) return;
+    var dx = e.clientX - sx; sx = null;
+    if (Math.abs(dx) > 40) show(idx + (dx < 0 ? 1 : -1));
+  });
+
+  // เฟรมเรต
+  var fpsEl = document.getElementById('fps'), frames = 0, t0 = performance.now();
+  (function tick(now) {
+    frames++;
+    if (now - t0 >= 1000) { fpsEl.textContent = Math.round(frames * 1000 / (now - t0)) + ' fps'; frames = 0; t0 = now; }
+    requestAnimationFrame(tick);
+  })(t0);
+})();
+</script>
+</body>
+</html>

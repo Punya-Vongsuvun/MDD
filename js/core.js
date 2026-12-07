@@ -1,0 +1,225 @@
+/* ตรรกะล้วน (ไม่แตะ DOM/IndexedDB): วันที่, คิดคะแนน, แปลผล, สถิติ, รายงาน
+ * ทุกเกณฑ์อ่านจาก questions.json (ส่งเข้ามาเป็น Q) — ห้ามเขียนเกณฑ์ซ้ำในโค้ด */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Core = factory();
+})(this, function () {
+  'use strict';
+
+  // ---------- วันที่ (เวลาท้องถิ่น, รูปแบบ YYYY-MM-DD) ----------
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function dateKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parseKey(k) { var p = k.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(k, n) { var d = parseKey(k); d.setDate(d.getDate() + n); return dateKey(d); }
+  function diffDays(a, b) { // b - a เป็นจำนวนวัน
+    return Math.round((parseKey(b) - parseKey(a)) / 86400000);
+  }
+  function monthKey(k) { return k.slice(0, 7); }
+  function addMonths(mk, n) {
+    var y = +mk.slice(0, 4), m = +mk.slice(5, 7) - 1 + n;
+    y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    return y + '-' + pad(m + 1);
+  }
+  function daysInMonth(mk) { var y = +mk.slice(0, 4), m = +mk.slice(5, 7); return new Date(y, m, 0).getDate(); }
+  function monthRange(mk) { return [mk + '-01', mk + '-' + pad(daysInMonth(mk))]; }
+  function inRange(k, from, to) { return k >= from && k <= to; }
+
+  // วันที่บันทึกของแบบรายวัน = วันก่อนวันที่ตอบ (questions.json: recordDate = previous_day)
+  function dailyRecordDate(Q, answeredKey) {
+    var rd = Q.instruments.daily.recordDate;
+    if (rd === 'previous_day') return addDays(answeredKey, -1);
+    throw new Error('unknown recordDate rule: ' + rd);
+  }
+
+  // ---------- คะแนน ----------
+  function band(bands, total) {
+    for (var i = 0; i < bands.length; i++) if (total >= bands[i].min && total <= bands[i].max) return bands[i];
+    return null;
+  }
+
+  function scoreDaily(Q, ans) {
+    var ins = Q.instruments.daily, valid = ins.options.map(function (o) { return o.score; });
+    var total = 0;
+    ins.items.forEach(function (it) {
+      if (valid.indexOf(ans[it.id]) < 0) throw new Error('missing/invalid answer ' + it.id);
+      total += ans[it.id];
+    });
+    return { total: total };
+  }
+
+  function score9q(Q, ans) {
+    var ins = Q.instruments['9q'], valid = ins.options.map(function (o) { return o.score; });
+    var total = 0;
+    ins.items.forEach(function (it) {
+      if (valid.indexOf(ans[it.id]) < 0) throw new Error('missing/invalid answer ' + it.id);
+      total += ans[it.id];
+    });
+    var b = band(ins.interpretation, total);
+    return {
+      total: total,
+      level: b.level, label: b.label,
+      needs8q: needs8q(Q, total),
+      helpCard: ans.q9 > 0,                       // safety.showHelpCardWhen: "q9 > 0"
+      severe: b.level === 'severe'
+    };
+  }
+  function needs8q(Q, total) {
+    var rule = Q.instruments['9q'].next.rule;     // "total > 7"
+    var m = /^total\s*>\s*(\d+)$/.exec(rule);
+    if (!m) throw new Error('unsupported rule ' + rule);
+    return total > +m[1];
+  }
+
+  // ลำดับข้อ 8Q ที่ต้องถาม (ข้อ 3a ถามเมื่อข้อ 3 = ใช่)
+  function items8q(Q, ans) {
+    return Q.instruments['8q'].items.filter(function (it) {
+      if (!it.showIf) return true;
+      var m = /^(\w+)\s*==\s*(\w+)$/.exec(it.showIf);
+      return ans[m[1]] === m[2];
+    });
+  }
+  function score8q(Q, ans) {
+    var ins = Q.instruments['8q'];
+    var total = 0;
+    items8q(Q, ans).forEach(function (it) {
+      var v = ans[it.id];
+      if (!(v in it.scores)) throw new Error('missing/invalid answer ' + it.id);
+      total += it.scores[v];
+    });
+    var b = band(ins.interpretation, total);
+    var hm = /^total\s*>=\s*(\d+)$/.exec(ins.safety.showHelpCardWhen);
+    return {
+      total: total, level: b.level, label: b.label,
+      helpCard: total >= +hm[1],
+      severe: b.level === 'severe'
+    };
+  }
+
+  // ---------- สถิติ (ตาม Bauer 2018: mean, SD, min, max, linear slope) ----------
+  function stats(points) { // points: [{x: วันเป็นตัวเลข, y}]
+    var n = points.length;
+    if (!n) return null;
+    var ys = points.map(function (p) { return p.y; });
+    var mean = ys.reduce(function (a, b) { return a + b; }, 0) / n;
+    var sd = n > 1 ? Math.sqrt(ys.reduce(function (a, y) { return a + (y - mean) * (y - mean); }, 0) / (n - 1)) : null;
+    var slope = null;
+    if (n > 1) {
+      var mx = points.reduce(function (a, p) { return a + p.x; }, 0) / n;
+      var sxx = 0, sxy = 0;
+      points.forEach(function (p) { sxx += (p.x - mx) * (p.x - mx); sxy += (p.x - mx) * (p.y - mean); });
+      slope = sxx ? sxy / sxx : null;
+    }
+    return { n: n, mean: mean, sd: sd, min: Math.min.apply(null, ys), max: Math.max.apply(null, ys), slope: slope };
+  }
+  function round1(v) { return v === null || v === undefined ? null : Math.round(v * 10) / 10; }
+
+  // เทียบตัวเลข: คะแนนต่ำกว่า = ดีขึ้น (ทุกแบบในแอปนี้ คะแนนสูง = อาการมาก)
+  function compare(prev, cur) {
+    if (prev === null || prev === undefined || cur === null || cur === undefined) return null;
+    var a = round1(prev), b = round1(cur);
+    if (b < a) return 'better';
+    if (b > a) return 'worse';
+    return 'same';
+  }
+
+  // ---------- ข้อมูลช่วงเวลา ----------
+  function riskDays(assessments, from, to) {
+    var out = {};
+    assessments.forEach(function (a) {
+      if (!inRange(a.date, from, to) || !a.helpCard) return;
+      (out[a.date] = out[a.date] || []).push(a.type);
+    });
+    return Object.keys(out).sort().map(function (d) { return { date: d, types: out[d] }; });
+  }
+
+  function summarize(Q, daily, assessments, from, to) {
+    var d = daily.filter(function (r) { return inRange(r.date, from, to); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+    var base = from;
+    var dStats = stats(d.map(function (r) { return { x: diffDays(base, r.date), y: r.total }; }));
+    var pick = function (type) {
+      return assessments.filter(function (a) { return a.type === type && inRange(a.date, from, to); })
+        .sort(function (a, b) { return a.at < b.at ? -1 : 1; });
+    };
+    var q9 = pick('9q'), q8 = pick('8q');
+    var st = function (arr) { return stats(arr.map(function (a) { return { x: diffDays(base, a.date), y: a.total }; })); };
+    return {
+      from: from, to: to,
+      days: diffDays(from, to) + 1,
+      daily: d, dailyStats: dStats,
+      q9: q9, q9Stats: st(q9),
+      q8: q8, q8Stats: st(q8),
+      risk: riskDays(assessments, from, to)
+    };
+  }
+
+  // รายงานรายเดือน (snapshot ตัวเลข ณ เวลาสร้าง)
+  function monthlyReport(Q, daily, assessments, mk, now) {
+    var r = monthRange(mk), p = monthRange(addMonths(mk, -1));
+    var cur = summarize(Q, daily, assessments, r[0], r[1]);
+    var prev = summarize(Q, daily, assessments, p[0], p[1]);
+    var last = function (arr) { return arr.length ? arr[arr.length - 1].total : null; };
+    return {
+      month: mk,
+      generatedAt: now,
+      daysInMonth: daysInMonth(mk),
+      daysAnswered: cur.daily.length,
+      daily: cur.daily.map(function (x) { return { date: x.date, total: x.total }; }),
+      dailyStats: cur.dailyStats,
+      q9: cur.q9.map(slim), q8: cur.q8.map(slim),
+      risk: cur.risk,
+      compare: {
+        prevMonth: addMonths(mk, -1),
+        dailyMean: { prev: prev.dailyStats ? round1(prev.dailyStats.mean) : null, cur: cur.dailyStats ? round1(cur.dailyStats.mean) : null,
+                     result: compare(prev.dailyStats && prev.dailyStats.mean, cur.dailyStats && cur.dailyStats.mean) },
+        q9Last: { prev: last(prev.q9), cur: last(cur.q9), result: compare(last(prev.q9), last(cur.q9)) }
+      }
+    };
+  }
+  function slim(a) { return { date: a.date, at: a.at, total: a.total, level: a.level, label: a.label, helpCard: a.helpCard }; }
+
+  // เดือนที่ต้องสร้างรายงาน: ทุกเดือนที่จบแล้ว ตั้งแต่เดือนที่เริ่มใช้แอป จนถึงเดือนก่อนหน้า ที่ยังไม่มีรายงาน
+  function pendingMonths(startKey, todayKey, existing) {
+    var out = [], mk = monthKey(startKey), end = addMonths(monthKey(todayKey), -1);
+    var have = {}; existing.forEach(function (m) { have[m] = true; });
+    while (mk <= end) { if (!have[mk]) out.push(mk); mk = addMonths(mk, 1); }
+    return out;
+  }
+
+  // 9Q: จำนวนวันที่เหลือจนครบ 14 วัน
+  function next9q(Q, assessments, todayKey) {
+    var last = assessments.filter(function (a) { return a.type === '9q'; })
+      .sort(function (a, b) { return a.at < b.at ? -1 : 1; }).pop();
+    var m = /(\d+)/.exec(Q.instruments['9q'].frequency); // "ทุก 14 วัน"
+    var every = +m[1];
+    if (!last) return { last: null, due: true, remaining: 0, every: every };
+    var remaining = every - diffDays(last.date, todayKey);
+    return { last: last, due: remaining <= 0, remaining: Math.max(0, remaining), every: every };
+  }
+
+  // ---------- สำรองข้อมูล ----------
+  var BACKUP_FORMAT = 'mdd-backup';
+  function validateBackup(o) {
+    if (!o || o.format !== BACKUP_FORMAT || o.version !== 1) throw new Error('ไฟล์ไม่ใช่ไฟล์สำรองของแอปนี้');
+    ['daily', 'assessments', 'reports', 'meta'].forEach(function (k) {
+      if (!Array.isArray(o[k])) throw new Error('ไฟล์สำรองไม่ครบ (' + k + ')');
+    });
+    o.daily.forEach(function (r) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date) || typeof r.total !== 'number') throw new Error('ข้อมูลรายวันไม่ถูกต้อง');
+    });
+    o.assessments.forEach(function (a) {
+      if ((a.type !== '9q' && a.type !== '8q') || typeof a.total !== 'number' || !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) throw new Error('ข้อมูลแบบประเมินไม่ถูกต้อง');
+    });
+    return o;
+  }
+
+  return {
+    pad: pad, dateKey: dateKey, parseKey: parseKey, addDays: addDays, diffDays: diffDays,
+    monthKey: monthKey, addMonths: addMonths, daysInMonth: daysInMonth, monthRange: monthRange,
+    dailyRecordDate: dailyRecordDate, band: band,
+    scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
+    stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
+    monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,
+    BACKUP_FORMAT: BACKUP_FORMAT, validateBackup: validateBackup
+  };
+});
