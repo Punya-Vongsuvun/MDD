@@ -1,4 +1,4 @@
-/* ตัวเยลลี่ 8 ตัว: วาดด้วย SVG (radialGradient + filter) เคลื่อนไหวด้วย CSS animation + requestAnimationFrame
+/* ตัวเยลลี่ 8 ตัว: วาดด้วย SVG (ไล่สีหลายเฉด + ผิวฟู feTurbulence + ตาโปน + แขนขา) เคลื่อนไหวด้วย CSS animation + requestAnimationFrame
  * ใช้: const el = Jelly.create('drop', { size: 96 });  container.appendChild(el);
  *      Jelly.jumpAll();  Jelly.setCalm(true|false);  Jelly.setReducedMotion(true|false|null)
  */
@@ -25,85 +25,94 @@
       ' A' + r2 + ' ' + r2 + ' 0 0 1 ' + f(p1[0]) + ' ' + f(p1[1]) + 'Z';
   }
 
+  // colors: [ไฮไลต์, ไล่สี 1, 2, 3] สีสดหลายเฉด · limbs: แขนขา (เส้นโค้งปลายมน), wave = จุดหัวไหล่ของแขนที่โบก
   var TYPES = {
     drop: {
       name: 'หยดน้ำ',
-      colors: ['#e9fff6', '#8fe6cf', '#6cc3ec'],
+      colors: ['#e8feff', '#4df2ff', '#2f7dff', '#9b4dff'],
       grad: [50, 62, 58],
       body: '<path d="M60 16 C62 26 94 54 94 78 A34 34 0 0 1 26 78 C26 54 58 26 60 16Z"/>',
-      hl: [46, 58, 9, 13, -25], spec: [43, 52, 3],
-      eyes: [[49, 78], [71, 78]], eyeStyle: 'dot',
-      mouth: [60, 89, 'small'], shadow: [60, 30]
+      limbs: [{ d: 'M29 84 Q18 80 15 70', w: 6 }, { d: 'M91 84 Q102 80 105 70', w: 6, wave: [91, 84] }],
+      hl: [46, 58, 9, 13, -25],
+      eyes: [[49.8, 78], [70.2, 78]], eyeStyle: 'googly',
+      mouth: [60, 94, 'small'], shadow: [60, 30]
     },
     mochi: {
       name: 'โมจิ',
-      colors: ['#f7f1ff', '#cdb8f6', '#a48ae6'],
+      colors: ['#fff0fb', '#ff8fd6', '#b66bff', '#5c6bff'],
       grad: [48, 52, 66],
       body: '<rect x="18" y="34" width="84" height="74" rx="30"/>',
-      hl: [38, 50, 14, 7, -15], spec: [32, 48, 3],
-      eyes: [[47, 68], [73, 68]], eyeStyle: 'dot',
-      cheeks: [[37, 80], [83, 80]], cheekColor: '#ff8fb1',
-      mouth: [60, 79, 'small'], shadow: [60, 40]
+      limbs: [{ d: 'M44 104 L44 114', w: 9 }, { d: 'M76 104 L76 114', w: 9 }, { d: 'M20 80 Q11 84 9 93', w: 6 }, { d: 'M100 80 Q109 84 111 93', w: 6 }],
+      hl: [38, 50, 14, 7, -15],
+      eyes: [[49.8, 68], [70.2, 68]], eyeStyle: 'googly',
+      cheeks: [[38, 82], [82, 82]], cheekColor: '#ff6fa8',
+      mouth: [60, 84, 'small'], shadow: [60, 40], ground: 118
     },
     yolk: {
       name: 'ไข่แดง',
-      colors: ['#fffbd6', '#ffd85a', '#ff9f3a'],
+      colors: ['#fffbd6', '#ffee3a', '#ffa400', '#ff4d2e'],
       grad: [50, 56, 62],
       body: '<path d="M16 80 C16 52 36 36 60 36 C84 36 104 52 104 80 C104 98 86 107 60 107 C34 107 16 98 16 80Z"/>',
-      hl: [42, 52, 14, 7, -18], spec: [34, 52, 3],
-      eyes: [[47, 74], [73, 74]], eyeStyle: 'closed',
-      mouth: [60, 86, 'wide'], shadow: [60, 40]
+      limbs: [{ d: 'M19 80 Q8 74 7 63', w: 6, wave: [19, 80] }, { d: 'M101 84 Q110 88 112 96', w: 6 }],
+      hl: [42, 52, 14, 7, -18],
+      eyes: [[49.8, 74], [70.2, 74]], eyeStyle: 'googly',
+      mouth: [60, 89, 'wide'], shadow: [60, 40]
     },
     cloud: {
       name: 'ก้อนเมฆ',
-      colors: ['#ffffff', '#d6ecff', '#9dccf5'],
+      colors: ['#ffffff', '#ffffff', '#86ccff', '#7a7dff'],
       grad: [52, 58, 64],
       body: '<circle cx="38" cy="80" r="22"/><circle cx="60" cy="64" r="28"/><circle cx="84" cy="78" r="22"/>' +
             '<rect x="30" y="72" width="62" height="34" rx="17"/>',
-      hl: [50, 50, 12, 7, -15], spec: [44, 48, 3],
-      eyes: [[50, 78], [72, 78]], eyeStyle: 'dot',
-      mouth: [61, 88, 'small'], shadow: [61, 36]
+      hl: [50, 50, 12, 7, -15],
+      eyes: [[50.8, 78], [71.2, 78]], eyeStyle: 'googly',
+      mouth: [61, 93, 'small'], shadow: [61, 36]
     },
     sprout: {
       name: 'ต้นอ่อน',
-      colors: ['#fbffd9', '#c8f08f', '#8fd46a'],
+      colors: ['#fbffd9', '#e6ff3d', '#5fdc3c', '#00b97a'],
       grad: [50, 64, 52],
-      back: '<path d="M60 48 L60 38" stroke="#7cc25a" stroke-width="3.5" stroke-linecap="round" fill="none"/>' +
+      back: '<path d="M60 48 L60 38" stroke="#4fae4a" stroke-width="3.5" stroke-linecap="round" fill="none"/>' +
             '<path d="M60 40 C52 26 38 24 31 30 C35 41 50 46 60 40Z" fill="url(#leaf{id})"/>' +
             '<path d="M60 40 C68 24 84 22 91 28 C87 40 70 46 60 40Z" fill="url(#leaf{id})"/>',
       defs: '<linearGradient id="leaf{id}" x1="0" y1="0" x2="0" y2="1">' +
-            '<stop offset="0" stop-color="#c9f59a"/><stop offset="1" stop-color="#6fbf4f"/></linearGradient>',
+            '<stop offset="0" stop-color="#dcff7a"/><stop offset="1" stop-color="#3fbf5f"/></linearGradient>',
       body: '<circle cx="60" cy="76" r="32"/>',
-      hl: [47, 62, 10, 7, -25], spec: [42, 60, 3],
-      eyes: [[49, 78], [71, 78]], eyeStyle: 'dot',
-      mouth: [60, 89, 'small'], shadow: [60, 30]
+      limbs: [{ d: 'M51 104 L49 116', w: 4.5 }, { d: 'M69 104 L71 116', w: 4.5 },
+              { d: 'M30 82 Q21 80 18 72', w: 5 }, { d: 'M90 82 Q99 80 102 72', w: 5, wave: [90, 82] }],
+      hl: [47, 62, 10, 7, -25],
+      eyes: [[49.8, 78], [70.2, 78]], eyeStyle: 'googly',
+      mouth: [60, 94, 'small'], shadow: [60, 30], ground: 119
     },
     peach: {
       name: 'ลูกพีช',
-      colors: ['#fff1ea', '#ffb7a3', '#ff7f6e'],
+      colors: ['#fff1ea', '#ffc93d', '#ff6f5e', '#ff3d9a'],
       grad: [48, 56, 64],
       body: '<path d="M60 106 C30 90 14 70 18 50 C22 33 43 29 53 40 C56 43 58 47 60 51 C62 47 64 43 67 40 C77 29 98 33 102 50 C106 70 90 90 60 106Z"/>',
-      hl: [34, 50, 8, 6, -30], spec: [30, 47, 2.6],
-      eyes: [[49, 66], [71, 66]], eyeStyle: 'dot',
-      mouth: [60, 77, 'small'], shadow: [60, 26]
+      limbs: [{ d: 'M22 68 Q12 72 10 81', w: 6 }, { d: 'M98 68 Q108 62 110 52', w: 6, wave: [98, 68] }],
+      hl: [34, 50, 8, 6, -30],
+      eyes: [[49.8, 66], [70.2, 66]], eyeStyle: 'googly',
+      mouth: [60, 82, 'small'], shadow: [60, 26]
     },
     pebble: {
       name: 'ก้อนกรวด',
-      colors: ['#fbf2ff', '#dcc0f5', '#f2a6cf'],
+      colors: ['#f0fffb', '#6dffd0', '#4ea0ff', '#b46bff'],
       grad: [46, 60, 62],
       body: '<path d="M18 80 C16 58 38 44 62 44 C88 44 106 58 104 80 C102 100 84 108 60 108 C34 108 20 98 18 80Z"/>',
-      hl: [40, 58, 13, 6, -12], spec: [32, 57, 2.8],
-      eyes: [[49, 76], [73, 76]], eyeStyle: 'dot',
-      mouth: [61, 87, 'small'], shadow: [61, 40]
+      limbs: [{ d: 'M44 104 L43 114', w: 9 }, { d: 'M78 104 L79 114', w: 9 }],
+      hl: [40, 58, 13, 6, -12],
+      eyes: [[50.8, 75], [71.2, 75]], eyeStyle: 'googly',
+      mouth: [61, 91, 'small'], shadow: [61, 40], ground: 118
     },
     moon: {
       name: 'พระจันทร์เสี้ยว',
-      colors: ['#fff6dc', '#ffc99a', '#ffd84d'],
+      colors: ['#fff6dc', '#ffee3a', '#ff9f1c', '#ff5c45'],
       grad: [40, 64, 64],
       body: '<path d="' + crescentPath([54, 70], 40, [88, 56], 28) + '"/>',
-      hl: [32, 54, 7, 11, 25], spec: [28, 52, 2.6],
-      eyes: [[30, 76], [46, 76]], eyeStyle: 'dot',
-      mouth: [38, 86, 'small'], shadow: [52, 32]
+      limbs: [{ d: 'M17 80 Q7 75 6 65', w: 5.5, wave: [17, 80] }],
+      hl: [32, 54, 7, 11, 25],
+      eyes: [[30, 76], [47, 76]], eyeStyle: 'googly', eyeR: 8.4,
+      mouth: [38, 91, 'small'], shadow: [52, 32]
     }
   };
   var ORDER = ['drop', 'mochi', 'yolk', 'cloud', 'sprout', 'peach', 'pebble', 'moon'];
@@ -120,13 +129,19 @@
     return 'M-4.2 -0.3 Q0 4 4.2 -0.3';
   }
 
-  function eyeMarkup(t) {
+  function eyeMarkup(t, id) {
     if (t.eyeStyle === 'closed') {
       return '<path class="j-eye-happy" d="M-4.6 1.6 Q0 -4.2 4.6 1.6" stroke="' + INK + '" stroke-width="2.4" stroke-linecap="round" fill="none"/>' +
              '<path class="j-eye-calm" d="M-4.4 0 Q0 1.6 4.4 0" stroke="' + INK + '" stroke-width="2.2" stroke-linecap="round" fill="none"/>';
     }
-    return '<g class="j-lid"><ellipse rx="4.2" ry="5.1" fill="' + INK + '"/>' +
-           '<circle cx="-1.4" cy="-2" r="1.6" fill="#fff"/><circle cx="1.4" cy="1.8" r="0.7" fill="#fff" opacity=".85"/></g>';
+    // ตาโปนกลม: ตาขาว + ลูกตาดำที่เลื่อนมองตามนิ้ว
+    var r = t.eyeR || 10, pr = r * 0.54;
+    return '<g class="j-lid">' +
+      '<ellipse cy="' + (r * 0.28).toFixed(2) + '" rx="' + r + '" ry="' + r + '" fill="#2a2438" opacity=".22" filter="url(#soft' + id + ')"/>' +
+      '<circle r="' + r + '" fill="#fff"/>' +
+      '<circle r="' + (r - 0.5) + '" fill="none" stroke="' + INK + '" stroke-opacity=".16" stroke-width="1"/>' +
+      '<g class="j-pupil"><circle cx="' + (r * 0.12).toFixed(2) + '" cy="' + (r * 0.14).toFixed(2) + '" r="' + pr.toFixed(2) + '" fill="' + INK + '"/>' +
+      '<circle cx="' + (-r * 0.12).toFixed(2) + '" cy="' + (-r * 0.12).toFixed(2) + '" r="' + (pr * 0.32).toFixed(2) + '" fill="#fff"/></g></g>';
   }
 
   function build(type) {
@@ -135,35 +150,50 @@
     var c = t.colors, g = t.grad;
     var sub = function (s) { return (s || '').replace(/\{id\}/g, id); };
     var eyes = t.eyes.map(function (e) {
-      return '<g class="j-eye" transform="translate(' + e[0] + ' ' + e[1] + ')">' + eyeMarkup(t) + '</g>';
+      return '<g class="j-eye" transform="translate(' + e[0] + ' ' + e[1] + ')">' + eyeMarkup(t, id) + '</g>';
     }).join('');
     var cheeks = (t.cheeks || []).map(function (p) {
-      return '<ellipse class="j-cheek" cx="' + p[0] + '" cy="' + p[1] + '" rx="5.5" ry="3.2" fill="' + t.cheekColor + '" filter="url(#soft' + id + ')"/>';
+      return '<ellipse class="j-cheek" cx="' + p[0] + '" cy="' + p[1] + '" rx="5.5" ry="3.2" fill="' + t.cheekColor + '" opacity=".7" filter="url(#soft' + id + ')"/>';
+    }).join('');
+    var limbs = (t.limbs || []).map(function (l) {
+      var path = '<path d="' + l.d + '" stroke="url(#l' + id + ')" stroke-width="' + l.w + '" stroke-linecap="round" fill="none"/>';
+      return l.wave ? '<g class="j-wave" style="transform-origin:' + l.wave[0] + 'px ' + l.wave[1] + 'px">' + path + '</g>' : path;
     }).join('');
     var m = t.mouth;
-    var hl = t.hl, sp = t.spec;
+    var hl = t.hl;
+    var ground = t.ground || 112;
+    var seed = (uid % 7) + 1;
     return '' +
       '<svg class="j-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false">' +
       '<defs>' +
-      '<radialGradient id="g' + id + '" gradientUnits="userSpaceOnUse" cx="' + g[0] + '" cy="' + g[1] + '" r="' + g[2] + '" fx="' + (g[0] - 8) + '" fy="' + (g[1] - 12) + '">' +
-      '<stop offset="0" stop-color="' + c[0] + '"/><stop offset=".5" stop-color="' + c[1] + '"/><stop offset="1" stop-color="' + c[2] + '"/></radialGradient>' +
+      // สีสดไล่เฉดหลายสี (แนวทแยง) + ไฮไลต์นุ่มตรงกลาง
+      '<linearGradient id="l' + id + '" gradientUnits="userSpaceOnUse" x1="24" y1="26" x2="100" y2="112">' +
+      '<stop offset="0" stop-color="' + c[1] + '"/><stop offset=".55" stop-color="' + c[2] + '"/><stop offset="1" stop-color="' + c[3] + '"/></linearGradient>' +
+      '<radialGradient id="g' + id + '" gradientUnits="userSpaceOnUse" cx="' + (g[0] - 6) + '" cy="' + (g[1] - 10) + '" r="' + (g[2] * 0.75) + '">' +
+      '<stop offset="0" stop-color="' + c[0] + '" stop-opacity=".75"/><stop offset="1" stop-color="' + c[0] + '" stop-opacity="0"/></radialGradient>' +
       '<radialGradient id="s' + id + '" gradientUnits="userSpaceOnUse" cx="' + (g[0] - 4) + '" cy="' + (g[1] - 10) + '" r="' + (g[2] * 0.95) + '">' +
-      '<stop offset=".55" stop-color="' + c[2] + '" stop-opacity="0"/><stop offset="1" stop-color="#4b3a66" stop-opacity=".28"/></radialGradient>' +
+      '<stop offset=".55" stop-color="' + c[3] + '" stop-opacity="0"/><stop offset="1" stop-color="#3a2a66" stop-opacity=".26"/></radialGradient>' +
+      // ผิวนุ่มฟู: ขอบตัวสั่นเล็กน้อยด้วย noise แล้วเบลอบางๆ
+      '<filter id="fur' + id + '" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">' +
+      '<feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="3" seed="' + seed + '" result="n"/>' +
+      '<feDisplacementMap in="SourceGraphic" in2="n" scale="7.5" xChannelSelector="R" yChannelSelector="G" result="d"/>' +
+      '<feGaussianBlur in="d" stdDeviation=".9"/></filter>' +
       '<filter id="blur' + id + '" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.4"/></filter>' +
       '<filter id="soft' + id + '" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.2"/></filter>' +
       '<filter id="shd' + id + '" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="3.2"/></filter>' +
       '<clipPath id="c' + id + '">' + t.body + '</clipPath>' +
       sub(t.defs) +
       '</defs>' +
-      '<ellipse class="j-shadow" cx="' + t.shadow[0] + '" cy="112" rx="' + t.shadow[1] + '" ry="5" fill="#3c3250" opacity=".2" filter="url(#shd' + id + ')"/>' +
+      '<ellipse class="j-shadow" cx="' + t.shadow[0] + '" cy="' + ground + '" rx="' + t.shadow[1] + '" ry="5" fill="#3c3250" opacity=".2" filter="url(#shd' + id + ')"/>' +
       '<g class="j-float"><g class="j-breathe"><g class="j-bounce">' +
-      sub(t.back) +
-      '<g fill="url(#g' + id + ')">' + t.body + '</g>' +
+      '<g filter="url(#fur' + id + ')">' +
+      sub(t.back) + limbs +
+      '<g fill="url(#l' + id + ')">' + t.body + '</g>' +
       '<g clip-path="url(#c' + id + ')">' +
+      '<rect width="120" height="120" fill="url(#g' + id + ')"/>' +
       '<rect width="120" height="120" fill="url(#s' + id + ')"/>' +
-      '<ellipse cx="' + hl[0] + '" cy="' + hl[1] + '" rx="' + hl[2] + '" ry="' + hl[3] + '" transform="rotate(' + hl[4] + ' ' + hl[0] + ' ' + hl[1] + ')" fill="#fff" opacity=".75" filter="url(#blur' + id + ')"/>' +
-      '<circle cx="' + sp[0] + '" cy="' + sp[1] + '" r="' + sp[2] + '" fill="#fff" opacity=".95" filter="url(#soft' + id + ')"/>' +
-      '</g>' +
+      '<ellipse cx="' + hl[0] + '" cy="' + hl[1] + '" rx="' + hl[2] + '" ry="' + hl[3] + '" transform="rotate(' + hl[4] + ' ' + hl[0] + ' ' + hl[1] + ')" fill="#fff" opacity=".5" filter="url(#blur' + id + ')"/>' +
+      '</g></g>' +
       '<g class="j-face">' + cheeks +
       '<g class="j-eyes">' + eyes + '</g>' +
       '<g transform="translate(' + m[0] + ' ' + m[1] + ')">' +
@@ -198,6 +228,7 @@
     this.bounce = el.querySelector('.j-bounce');
     this.face = el.querySelector('.j-face');
     this.eyes = el.querySelector('.j-eyes');
+    this.pupils = Array.prototype.slice.call(el.querySelectorAll('.j-pupil'));
     var t = TYPES[type];
     this.cx = t.shadow[0];
     this.faceX = (t.eyes[0][0] + t.eyes[1][0]) / 2;
@@ -208,7 +239,7 @@
     this.ex = 0; this.ey = 0;     // ตำแหน่งลูกตาปัจจุบัน
     this.pending = null;          // การกระโดดที่รอหลังย่อตัว
     this.blinkTimer = 0;
-    this.blinkable = t.eyeStyle === 'dot';
+    this.blinkable = t.eyeStyle !== 'closed';
   }
 
   Instance.prototype.busy = function () {
@@ -270,7 +301,9 @@
     if (Math.abs(this.ex) < 0.03 && tx === 0) this.ex = 0;
     if (Math.abs(this.ey) < 0.03 && ty === 0) this.ey = 0;
     this.face.setAttribute('transform', 'translate(' + (this.ex * 0.35).toFixed(3) + ' ' + (this.ey * 0.35).toFixed(3) + ')');
-    this.eyes.setAttribute('transform', 'translate(' + (this.ex * 0.65).toFixed(3) + ' ' + (this.ey * 0.65).toFixed(3) + ')');
+    this.eyes.setAttribute('transform', 'translate(' + (this.ex * 0.25).toFixed(3) + ' ' + (this.ey * 0.25).toFixed(3) + ')');
+    var pt = 'translate(' + (this.ex * 0.75).toFixed(3) + ' ' + (this.ey * 0.75).toFixed(3) + ')';
+    this.pupils.forEach(function (p) { p.setAttribute('transform', pt); });
   };
 
   Instance.prototype.reset = function () {
@@ -279,6 +312,7 @@
     this.bounce.removeAttribute('transform');
     this.face.removeAttribute('transform');
     this.eyes.removeAttribute('transform');
+    this.pupils.forEach(function (p) { p.removeAttribute('transform'); });
   };
 
   // กะพริบตาแบบสุ่มเวลา (ทำงานเสมอ รวมถึงโหมดลดการเคลื่อนไหว)
@@ -391,6 +425,13 @@
       if (!motionAllowed()) all.forEach(function (j) { j.reset(); });
     },
     isReducedMotion: reduced,
+    // เด้งเบาๆ ไม่กระโดด (เช่น ตอนเลือกคำตอบ)
+    nudge: function (el) {
+      var inst = el && el._jelly;
+      if (!inst || !motionAllowed()) return;
+      inst.vs += 1.5;
+      wake();
+    },
     destroy: function (el) {
       var inst = el && el._jelly;
       if (!inst) return;

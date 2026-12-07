@@ -61,7 +61,7 @@
           x: { type: 'linear', min: 0, max: Math.max(1, C.diffDays(range[0], range[1])),
                ticks: { maxTicksLimit: 6, callback: function (v) { return thaiShort(C.addDays(base, Math.round(v))); }, font: { size: 11 } },
                grid: { display: false } },
-          y: { min: yr[0], max: yr[1], ticks: { stepSize: type === '8q' ? 10 : (type === '9q' ? 5 : 2), font: { size: 11 } },
+          y: { min: yr[0], max: yr[1], ticks: { stepSize: type === '8q' ? 10 : (type === '9q' ? 5 : 9), font: { size: 11 } },
                grid: { color: 'rgba(0,0,0,.05)' } }
         },
         plugins: {

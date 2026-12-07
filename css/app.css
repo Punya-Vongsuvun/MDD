@@ -132,7 +132,7 @@ body.has-tabs .tabbar { display: flex; }
 .dots span.on { width: 22px; background: var(--ink); }
 
 /* หน้าหลัก */
-.cluster { position: relative; height: 200px; margin-top: 18px; }
+.cluster { position: relative; height: 206px; margin-top: 14px; }
 .cluster .jelly { position: absolute; }
 .due-banner { background: linear-gradient(90deg, #eaffd5, #d4f8e6); }
 .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 12px 0; }
@@ -164,7 +164,6 @@ body.has-tabs .tabbar { display: flex; }
 .opt[aria-pressed="true"] { border-color: var(--ink); }
 .opt[aria-pressed="true"] .n { background: var(--ink); color: #fff; }
 .opt:active { transform: scale(.99); }
-.companion { position: fixed; right: calc(var(--sar) + 10px); bottom: calc(var(--sab) + 10px); z-index: 5; width: 72px; height: 72px; }
 .quiz-pad { height: 72px; }
 
 /* หน้าบันทึก */
@@ -219,7 +218,7 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 @page { size: A4; margin: 14mm; }
 @media print {
   body { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .help-fab, .tabbar, .deco-layer, .no-print, .sheet-backdrop, .companion { display: none !important; }
+  .help-fab, .tabbar, .deco-layer, .no-print, .sheet-backdrop { display: none !important; }
   #view { max-width: none; padding: 0 !important; }
   .card { border: 1px solid #ddd; break-inside: avoid; margin-top: 10px; padding: 14px; border-radius: 12px; }
   .chart-box { height: 60mm; }
@@ -229,3 +228,56 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
   h1 { font-size: 22px; }
   .source, .notice { break-inside: avoid; }
 }
+
+/* ---------- ความสดใส: ฟองพาสเทล, การ์ดสี, เยลลี่ตามหน้า ---------- */
+.bubble {
+  position: absolute; border-radius: 50%; opacity: .7;
+  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, .95) 0 12%, var(--c) 46%, rgba(255, 255, 255, 0) 72%);
+  animation: bubbleFloat 28s ease-in-out infinite;
+}
+@keyframes bubbleFloat {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(14px, -22px) scale(1.05); }
+  66% { transform: translate(-10px, 12px) scale(.96); }
+}
+.jelly-rm .bubble { animation: none; }
+@media (prefers-reduced-motion: reduce) { .bubble { animation: none; } }
+
+.card.tint-mint { background: linear-gradient(135deg, #ecfff6 0%, #e7f4ff 100%); }
+.card.tint-lav { background: linear-gradient(135deg, #f4efff 0%, #fdf0f7 100%); }
+.card.tint-peach { background: linear-gradient(135deg, #fff3ea 0%, #fffbe8 100%); }
+
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.title-row h1 { margin-bottom: 0; }
+.title-jelly { flex: 0 0 64px; height: 64px; margin-top: 4px; }
+.title-jelly .jelly { width: 64px; height: 64px; }
+
+/* หน้าคำถาม */
+#quizRoot .opt[aria-pressed="true"] { background: var(--opt-tint, #fff); }
+.progress-wrap { flex: 1; position: relative; height: 44px; display: flex; align-items: center; }
+.progress-wrap .progress { width: 100%; }
+.walker { position: absolute; bottom: 14px; width: 40px; height: 40px; margin-left: -20px; transition: left .45s cubic-bezier(.4, 1.4, .5, 1); pointer-events: none; }
+.walker .jelly { width: 40px; height: 40px; }
+.q-head { position: relative; }
+.peek { position: absolute; right: -12px; top: 2px; width: 64px; height: 64px; transform: rotate(-12deg); }
+.peek .jelly { width: 64px; height: 64px; }
+.q-side { padding-right: 46px; }
+.quiz-deco { position: fixed; z-index: 0; pointer-events: none; } /* อยู่หลังเนื้อหา ไม่บังข้อความ */
+.quiz-deco.corner-right { right: calc(var(--sar) + 8px); bottom: calc(var(--sab) + 8px); width: 68px; height: 68px; }
+.quiz-deco.corner-left { left: calc(var(--sal) - 14px); bottom: calc(var(--sab) - 12px); width: 62px; height: 62px; transform: rotate(10deg); }
+.jelly-rm .walker { transition: none; }
+@media (prefers-reduced-motion: reduce) { .walker { transition: none; } }
+@media print { .bubble, .quiz-deco, .title-jelly { display: none !important; } }
+
+/* บันทึกยา */
+.med-form { flex-wrap: wrap; margin: 12px 0 4px; }
+.med-form .field { flex: 1 1 45%; }
+.med-card .med-name { font-weight: 800; font-size: 19px; }
+.med-seg { display: flex; gap: 10px; margin-top: 12px; }
+.med-seg .opt { flex: 1; justify-content: center; min-height: 58px; font-weight: 700; }
+.med-edit { margin-top: 10px; }
+.med-edit summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 44px; display: flex; align-items: center; }
+.med-edit .fields { flex-wrap: wrap; }
+.med-edit .field { flex: 1 1 30%; }
+.btn.sm { min-height: 40px; width: auto; padding: 0 16px; font-size: 14px; margin: 0; display: inline-flex; }
+.med-card .opt { background: #f2f2f5; }

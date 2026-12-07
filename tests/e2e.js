@@ -45,6 +45,12 @@ async function answer(page, values) { // กดตัวเลือกตาม
     await wait(page, 320);
   }
 }
+// แถวรายวันแบบ 9 ข้อ (1–5 ต่อข้อ) รวมเท่ากับ total, ข้อ 9 = 1 (ไม่เข้าเงื่อนไขการ์ดช่วยเหลือ)
+function mkDaily(date, total, extra) {
+  const r = { date, total }; let left = total - 9;
+  for (let k = 1; k <= 9; k++) { const add = k < 9 ? Math.min(4, left) : 0; r['d' + k] = 1 + add; left -= add; }
+  return Object.assign(r, extra || {});
+}
 async function seed(page, daily, assessments, meta) {
   await page.evaluate(async ([daily, as, meta]) => {
     for (const d of daily) await DB.put('daily', d);
@@ -86,17 +92,26 @@ async function seed(page, daily, assessments, meta) {
     await page.locator('a[href="#/quiz/daily"]').click(); await wait(page, 400);
     ok(await page.locator('.opt').count() === 5, 'daily: 5 options (1–5)');
     ok((await page.locator('.opt').first().textContent()).includes('ไม่มีเลย') && (await page.locator('.opt').last().textContent()).includes('เป็นเกือบทั้งวัน'), 'daily: anchor labels on 1 and 5');
-    ok((await page.locator('.qtext').textContent()) === 'ไม่สบายใจ เซ็ง ทุกข์ใจ เศร้า ท้อแท้ ซึม หงอย', 'daily item 1 text verbatim');
+    ok((await page.locator('.qtext').textContent()) === 'เบื่อ ไม่สนใจอยากทำอะไร', 'daily item 1 text verbatim (9Q ข้อ 1)');
+    ok((await page.textContent('.qcount')).includes('ข้อ 1 / 9'), 'daily: 9 items');
+    ok((await page.textContent('#view')).includes('Torous J et al.'), 'daily: source shows Torous 2015');
     ok((await page.textContent('#view')).includes('ฉบับรายวันเป็นการปรับช่วงเวลาตามงานวิจัย ไม่ใช่ฉบับทางการของกรมสุขภาพจิต'), 'daily: official-status notice shown');
-    ok(await page.locator('.companion').count() === 1, 'quiz: companion jelly in corner');
+    ok(await page.locator('#qWalker .jelly').count() === 1 && await page.locator('#qPeek .jelly').count() === 1 && await page.locator('.quiz-deco').count() === 2, 'quiz (daily): 4 jellies — progress walker, peek, 2 corners');
+    const w0 = await page.evaluate(() => document.getElementById('qWalker').style.left);
     ok(await page.locator('#helpFab').isVisible(), 'help button visible on quiz');
     await page.screenshot({ path: OUT + '/03-quiz-daily.png', fullPage: true });
     await noOverflow(page, 'quiz');
-    await answer(page, [3]);
+    await page.locator('.opt[data-v="3"]').click(); await wait(page, 60);
+    const nudged = await page.evaluate(() => [...document.querySelectorAll('#quizRoot .jelly, .quiz-deco')].filter(j => /scale\((?!1 1\))/.test(j.querySelector('.j-bounce').getAttribute('transform') || '')).length);
+    ok(nudged === 4, 'choosing an answer → all 4 quiz jellies bounce gently (' + nudged + ')');
+    await wait(page, 400);
+    const w1 = await page.evaluate(() => document.getElementById('qWalker').style.left);
+    ok(w0 === '11%' && w1 === '22%', 'walker follows progress bar (' + w0 + ' → ' + w1 + ')');
+    ok(await page.locator('#qWalker .jelly').count() === 1 && await page.locator('.quiz-deco').count() === 2, 'quiz jellies persist across questions');
     // ย้อนกลับ
     await page.locator('#qBack').click(); await wait(page, 200);
     ok((await page.locator('.opt[aria-pressed="true"]').getAttribute('data-v')) === '3', 'back keeps previous answer');
-    await answer(page, [3, 4]);
+    await answer(page, [3, 1, 1, 1, 1, 1, 1, 1, 1]);
     ok(await page.locator('.saving .jelly.is-hop').count() === 1, 'saving page: jelly hopping in center');
     await page.screenshot({ path: OUT + '/04-saving.png' });
     await wait(page, 1500);
@@ -104,12 +119,42 @@ async function seed(page, daily, assessments, meta) {
     ok((await page.textContent('#view')).includes('6 ธันวาคม 2569'), 'daily record dated yesterday (6 ธ.ค. 2569)');
     await page.goto(ORIGIN + '/#/home'); await wait(page, 400);
     ok((await page.textContent('#view')).includes('แก้ไขคำตอบ'), 'home: daily answered → edit button');
-    // ตอบซ้ำวันเดียวกัน = แก้ของเดิม
+    ok(!(await page.evaluate(() => DB.all('daily')))[0].helpCard, 'daily item 9 = 1 → no help card');
+    // ตั้งรายการยาในหน้าตั้งค่า
+    await page.goto(ORIGIN + '/#/settings'); await wait(page, 500);
+    await page.locator('#mAdd').click(); await wait(page, 200);
+    ok((await page.textContent('.sheet')).includes('กรอกไม่ครบ'), 'meds: incomplete form rejected');
+    await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 300);
+    for (const m of [['Sertraline', '50', '1', '08:00'], ['Clonazepam', '0.5', '1', '21:00']]) {
+      await page.fill('#mName', m[0]); await page.fill('#mMg', m[1]); await page.fill('#mCount', m[2]); await page.fill('#mTime', m[3]);
+      await page.locator('#mAdd').click(); await wait(page, 300);
+    }
+    ok((await page.textContent('#medList')).includes('Sertraline') && (await page.textContent('#medList')).includes('0.5 mg × 1 เม็ด · 21:00 น.'), 'meds: 2 meds listed');
+    await page.screenshot({ path: OUT + '/15a-settings-meds.png', fullPage: true });
+    // ตอบซ้ำวันเดียวกัน = แก้ของเดิม + ข้อ 9 > 1 → การ์ดช่วยเหลือ + ขั้นบันทึกยา
+    await page.goto(ORIGIN + '/#/home'); await wait(page, 400);
     await page.locator('a[href="#/quiz/daily"]').click(); await wait(page, 400);
     ok((await page.locator('.opt[aria-pressed="true"]').getAttribute('data-v')) === '3', 'edit: previous answer pre-selected');
-    await answer(page, [5, 5]); await wait(page, 1500);
+    ok((await page.textContent('.qcount')).includes('ข้อ 1 / 10'), 'with meds: 9 questions + med step');
+    for (const v of [5, 5, 5, 5, 5, 5, 5, 5]) { await page.locator(`.opt[data-v="${v}"]`).first().click(); await wait(page, 600); }
+    await page.locator('.opt[data-v="2"]').first().click(); await wait(page, 500);
+    ok(await page.locator('.sheet a[href="tel:1323"]').count() === 1 && await page.locator('.sheet a[href="tel:1669"]').count() === 1, 'daily item 9 = 2 → help sheet with 1323/1669 appears immediately');
+    await page.locator('.sheet [data-v="go"]').click(); await wait(page, 600);
+    ok((await page.textContent('.qtext')) === 'ยาที่กินเมื่อวาน' && await page.locator('.med-card').count() === 2, 'med step: 2 meds to tick');
+    ok(await page.locator('#medSave').isDisabled(), 'med step: save disabled until every med ticked');
+    await page.locator('.med-card').nth(0).locator('.med-opt[data-t="1"]').click();
+    await page.locator('.med-card').nth(1).locator('.med-opt[data-t="0"]').click();
+    await page.locator('.med-card').nth(0).locator('summary').click();
+    await page.locator('.med-card').nth(0).locator('input[data-k="mg"]').fill('100');
+    await page.locator('.med-card').nth(0).locator('input[data-k="mg"]').dispatchEvent('change');
+    ok((await page.locator('.med-card').nth(0).locator('.med-line').textContent()).includes('100 mg'), 'med step: dose for that day can be changed');
+    await page.screenshot({ path: OUT + '/03b-med-step.png', fullPage: true });
+    await page.locator('#medSave').click(); await wait(page, 1800);
     const dailyRows = await page.evaluate(() => DB.all('daily'));
-    ok(dailyRows.length === 1 && dailyRows[0].total === 10 && dailyRows[0].date === '2026-12-06', 'same-day re-answer edits existing record (1 row, total 10)');
+    ok(dailyRows.length === 1 && dailyRows[0].total === 42 && dailyRows[0].date === '2026-12-06' && dailyRows[0].helpCard === true, 'same-day re-answer edits existing record (1 row, total 42, help card)');
+    ok(JSON.stringify(dailyRows[0].meds.map(m => [m.name, m.mg, m.taken])) === '[["Sertraline",100,true],["Clonazepam",0.5,false]]', 'daily record stores meds ' + JSON.stringify(dailyRows[0].meds));
+    ok(await page.locator('.help-card a[href="tel:1323"]').count() === 1 && (await page.textContent('#view')).includes('บันทึกยา'), 'daily result: help card + med record');
+    ok((await page.evaluate(() => DB.getMeta('meds')))[0].mg === 50, 'changing a day\'s dose does not change the med list');
 
     // 9Q = 7 → ไม่เปิด 8Q
     await page.goto(ORIGIN + '/#/quiz/9q'); await wait(page, 400);
@@ -140,6 +185,8 @@ async function seed(page, daily, assessments, meta) {
     ok(page.url().endsWith('#/quiz/8q'), '9Q total 8 → 8Q opens automatically');
     ok((await page.textContent('#view')).includes('ผล 9Q มากกว่า 7'), '8Q shows why it opened');
     await page.screenshot({ path: OUT + '/08-quiz-8q.png', fullPage: true });
+    ok(await page.locator('#qPeek').count() === 0 && await page.locator('.quiz-deco').count() === 1 && await page.locator('#qWalker .jelly').count() === 1, '8Q: fewer jellies (walker + 1 corner)');
+    ok(await page.evaluate(() => Jelly.isCalm()), '8Q quiz: jellies calm');
     // 8Q: ข้อ1 ไม่ใช่, ข้อ2 ไม่ใช่, ข้อ3 ใช่ → 3a ไม่ได้ → ...
     await answer(page, ['no', 'no', 'yes']);
     ok((await page.locator('.qtext').textContent()).startsWith('ท่านสามารถควบคุมความอยากฆ่าตัวตาย'), '8Q item 3 yes → 3a asked');
@@ -169,13 +216,19 @@ async function seed(page, daily, assessments, meta) {
     ok(await page.locator('canvas').count() === 3, 'track: 3 charts (daily/9Q/8Q)');
     for (const r of ['30', '90', 'all', '14']) { await page.locator(`#rangeSeg button[data-v="${r}"]`).click(); await wait(page, 300); }
     ok(await page.locator('#rangeSeg button[aria-pressed="true"]').getAttribute('data-v') === '14', 'track: range buttons work');
+    const trk = await page.textContent('#view');
+    ok(trk.includes('การกินยา') && trk.includes('Sertraline') && trk.includes('Clonazepam'), 'track: medication summary card');
+    ok(trk.includes('รายวัน ข้อ 9') === false, 'track page has no risk list (unchanged)');
     await wait(page, 600);
     await page.screenshot({ path: OUT + '/11-track.png', fullPage: true });
     await noOverflow(page, 'track');
 
-    // หน้าอื่นๆ มีปุ่มช่วยเหลือ
+    ok(await page.locator('.title-jelly .jelly').count() === 1, 'track: 1 jelly beside title');
+    // หน้าอื่นๆ มีปุ่มช่วยเหลือ + เยลลี่ข้างหัวข้อ
     for (const h of ['#/monthly', '#/doctor', '#/settings']) {
       await page.goto(ORIGIN + '/' + h); await wait(page, 600);
+      ok(await page.locator('.title-jelly .jelly').count() === 1, '1 jelly beside title on ' + h);
+      await page.screenshot({ path: OUT + '/title-' + h.slice(2) + '.png' });
       ok(await page.locator('#helpFab').isVisible(), 'help button visible on ' + h);
       await noOverflow(page, h);
     }
@@ -189,7 +242,9 @@ async function seed(page, daily, assessments, meta) {
     const { ctx, page, errs } = await newApp(browser, { time: '2026-12-20T09:00:00' });
     await page.goto(ORIGIN + '/'); await wait(page, 500);
     await seed(page,
-      [{ date: '2026-11-10', total: 8 }, { date: '2026-11-11', total: 6 }, { date: '2026-12-30', total: 6 }, { date: '2026-12-31', total: 4 }],
+      [mkDaily('2026-11-10', 18), mkDaily('2026-11-11', 14),
+       mkDaily('2026-12-30', 14, { meds: [{ id: 'a', name: 'Sertraline', mg: 50, count: 1, time: '08:00', taken: true }] }),
+       mkDaily('2026-12-31', 10, { meds: [{ id: 'a', name: 'Sertraline', mg: 50, count: 1, time: '08:00', taken: false }] })],
       [{ type: '9q', date: '2026-11-12', at: '2026-11-12T09:00:00Z', total: 14, level: 'moderate', label: 'มีอาการของโรคซึมเศร้าระดับปานกลาง', helpCard: false, severe: false },
        { type: '9q', date: '2026-12-26', at: '2026-12-26T09:00:00Z', total: 9, level: 'mild', label: 'มีอาการของโรคซึมเศร้าระดับน้อย', helpCard: true, severe: false },
        { type: '8q', date: '2026-12-26', at: '2026-12-26T09:05:00Z', total: 1, level: 'mild', label: 'แนวโน้มที่จะฆ่าตัวตายระดับน้อย', helpCard: true, severe: false }],
@@ -201,8 +256,9 @@ async function seed(page, daily, assessments, meta) {
     ok(JSON.stringify(reps.map(r => r.month)) === JSON.stringify(['2026-10', '2026-11', '2026-12']), 'reports auto-generated after month end incl. cross-year: ' + reps.map(r => r.month));
     const oct = reps[0], dec = reps[2];
     ok(oct.daysAnswered === 0 && oct.dailyStats === null && oct.q9.length === 0, 'empty month (Oct) report: 0 days, no stats');
-    ok(dec.daysAnswered === 2 && dec.daysInMonth === 31 && dec.dailyStats.mean === 5, 'Dec report: 2/31 days, mean 5');
-    ok(dec.compare.dailyMean.result === 'better' && dec.compare.q9Last.result === 'better', 'Dec vs Nov: better (7→5, 14→9)');
+    ok(dec.daysAnswered === 2 && dec.daysInMonth === 31 && dec.dailyStats.mean === 12, 'Dec report: 2/31 days, mean 12');
+    ok(dec.compare.dailyMean.result === 'better' && dec.compare.q9Last.result === 'better', 'Dec vs Nov: better (16→12, 14→9)');
+    ok(JSON.stringify(dec.meds) === JSON.stringify([{ name: 'Sertraline', mg: 50, count: 1, time: '08:00', taken: 1, notTaken: 1 }]), 'Dec report: med summary (taken 1, not taken 1)');
     ok(dec.risk.length === 1 && dec.risk[0].date === '2026-12-26', 'Dec risk day 26 Dec');
     await page.screenshot({ path: OUT + '/12-monthly-list.png', fullPage: true });
     // เปิดซ้ำไม่สร้างซ้ำ
@@ -211,6 +267,7 @@ async function seed(page, daily, assessments, meta) {
     await page.goto(ORIGIN + '/#/monthly/2026-12'); await wait(page, 900);
     const mt = await page.textContent('#view');
     ok(mt.includes('2 / 31 วัน') && mt.includes('ดีขึ้น') && mt.includes('วันที่มีสัญญาณเสี่ยง'), 'monthly detail content');
+    ok(mt.includes('การกินยา') && mt.includes('Sertraline'), 'monthly detail: medication summary');
     ok(await page.locator('canvas').count() === 3, 'monthly detail: charts');
     await page.screenshot({ path: OUT + '/13-monthly-detail.png', fullPage: true });
     await noOverflow(page, 'monthly detail');
@@ -230,6 +287,7 @@ async function seed(page, daily, assessments, meta) {
     await page.locator('#dGo').click(); await wait(page, 900);
     const dt = await page.textContent('#dOut');
     ok(dt.includes('61 วัน') && dt.includes('ตารางคะแนน') && dt.includes('แนวโน้ม') && dt.includes('วันที่มีสัญญาณเสี่ยง'), 'doctor summary content');
+    ok(dt.includes('การกินยา') && dt.includes('Sertraline') && dt.includes('1 วัน'), 'doctor summary: medication summary');
     ok(await page.locator('#dOut canvas').count() === 3, 'doctor summary charts');
     ok(await page.locator('#dOut table.t tr').count() >= 8, 'doctor score table rows');
     await page.screenshot({ path: OUT + '/14-doctor.png', fullPage: true });
@@ -256,7 +314,7 @@ async function seed(page, daily, assessments, meta) {
     await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 700);
     ok((await page.evaluate(() => DB.all('daily'))).length === 0 && page.url().endsWith('#/onboarding'), 'delete all → empty → onboarding');
     // ยกเลิกชั้นที่ 2 ไม่ลบ (ทดสอบแยก)
-    await page.evaluate(async () => { await DB.setMeta('onboarded', true); await DB.put('daily', { date: '2026-12-01', total: 4 }); });
+    await page.evaluate(async (r) => { await DB.setMeta('onboarded', true); await DB.put('daily', r); }, mkDaily('2026-12-01', 12));
     await page.goto(ORIGIN + '/#/settings'); await wait(page, 500);
     await page.locator('#del').click(); await wait(page, 200);
     await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 200);
@@ -274,6 +332,12 @@ async function seed(page, daily, assessments, meta) {
     await page.goto(ORIGIN + '/#/settings'); await wait(page, 400);
     await page.setInputFiles('#imp', badPath); await wait(page, 400);
     ok((await page.textContent('.sheet')).includes('นำเข้าไม่ได้'), 'invalid backup rejected');
+    // ข้อมูลรายวันแบบเก่า (2 ข้อ) ถูกลบเมื่อเปิดแอป และรายงานสร้างใหม่
+    await page.evaluate(async () => { await DB.put('daily', { date: '2026-12-15', d1: 3, d2: 3, total: 6 }); });
+    await page.reload(); await wait(page, 900);
+    const dd = await page.evaluate(() => DB.all('daily'));
+    ok(dd.length === 4 && !dd.some(r => r.date === '2026-12-15'), 'old 2-item daily rows deleted on start (' + dd.length + ' left)');
+    ok((await page.evaluate(() => DB.all('reports'))).length === 3, 'reports regenerated after cleanup');
     ok(errs.length === 0, 'flow 2: no console errors ' + JSON.stringify(errs));
     await ctx.close();
   }
