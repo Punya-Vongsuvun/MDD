@@ -1,0 +1,121 @@
+// รัน: node tests/core.test.js
+'use strict';
+const assert = require('assert');
+const path = require('path');
+const C = require('../js/core.js');
+const Q = require('../questions.json');
+
+let pass = 0;
+function t(name, fn) { fn(); pass++; console.log('PASS', name); }
+
+const ans9 = (total, q9 = 0) => { // สร้างคำตอบ 9Q ให้ได้คะแนนรวมตามต้องการ
+  const a = { q9 };
+  let left = total - q9;
+  for (let i = 1; i <= 8; i++) { const v = Math.min(3, left); a['q' + i] = v; left -= v; }
+  assert.strictEqual(left, 0);
+  return a;
+};
+
+t('9Q boundaries 0/6/7/12/13/18/19/27', () => {
+  const cases = { 0: 'none_or_minimal', 6: 'none_or_minimal', 7: 'mild', 12: 'mild', 13: 'moderate', 18: 'moderate', 19: 'severe', 27: 'severe' };
+  for (const [total, level] of Object.entries(cases)) {
+    const r = C.score9q(Q, ans9(+total, +total === 27 ? 3 : 0));
+    assert.strictEqual(r.total, +total); assert.strictEqual(r.level, level, 'total ' + total);
+  }
+});
+t('9Q labels verbatim from questions.json', () => {
+  assert.strictEqual(C.score9q(Q, ans9(19)).label, 'มีอาการของโรคซึมเศร้าระดับรุนแรง');
+  assert.strictEqual(C.score9q(Q, ans9(6)).label, 'ไม่มีอาการของโรคซึมเศร้าหรือมีอาการของโรคซึมเศร้าระดับน้อยมาก');
+});
+t('8Q opens only when 9Q > 7 (7 → no, 8 → yes)', () => {
+  assert.strictEqual(C.score9q(Q, ans9(7)).needs8q, false);
+  assert.strictEqual(C.score9q(Q, ans9(8)).needs8q, true);
+  assert.strictEqual(C.score9q(Q, ans9(6)).needs8q, false);
+});
+t('help card when 9Q item 9 > 0, even with low total', () => {
+  assert.strictEqual(C.score9q(Q, ans9(1, 1)).helpCard, true);
+  assert.strictEqual(C.score9q(Q, ans9(1, 1)).needs8q, false);
+  assert.strictEqual(C.score9q(Q, ans9(20, 0)).helpCard, false);
+});
+t('9Q rejects missing answers', () => {
+  assert.throws(() => C.score9q(Q, { q1: 1 }));
+});
+
+const all8 = (v) => Object.fromEntries(['s1','s2','s3','s4','s5','s6','s7','s8'].map(k => [k, v]));
+t('8Q scores, 3a only when item 3 = yes', () => {
+  assert.strictEqual(C.score8q(Q, all8('no')).total, 0);
+  assert.deepStrictEqual(C.items8q(Q, all8('no')).map(i => i.id), ['s1','s2','s3','s4','s5','s6','s7','s8']);
+  assert.deepStrictEqual(C.items8q(Q, all8('yes')).map(i => i.id), ['s1','s2','s3','s3a','s4','s5','s6','s7','s8']);
+  assert.strictEqual(C.score8q(Q, { ...all8('yes'), s3a: 'cannot' }).total, 52);
+  assert.strictEqual(C.score8q(Q, { ...all8('yes'), s3a: 'can' }).total, 44);
+  assert.throws(() => C.score8q(Q, all8('yes'))); // ขาด 3a
+});
+t('8Q boundaries 0/1/8/9/16/17 + help card ≥1', () => {
+  const mk = (o) => ({ ...all8('no'), ...o });
+  const r0 = C.score8q(Q, mk({}));          assert.strictEqual(r0.level, 'none'); assert.strictEqual(r0.helpCard, false); assert.strictEqual(r0.label, null);
+  const r1 = C.score8q(Q, mk({ s1: 'yes' })); assert.strictEqual(r1.total, 1); assert.strictEqual(r1.level, 'mild'); assert.strictEqual(r1.helpCard, true);
+  const r8 = C.score8q(Q, mk({ s4: 'yes' })); assert.strictEqual(r8.total, 8); assert.strictEqual(r8.level, 'mild');
+  const r9 = C.score8q(Q, mk({ s5: 'yes' })); assert.strictEqual(r9.total, 9); assert.strictEqual(r9.level, 'moderate');
+  const r16b = C.score8q(Q, mk({ s3: 'yes', s3a: 'can', s2: 'yes', s4: 'yes' })); assert.strictEqual(r16b.total, 16); assert.strictEqual(r16b.level, 'moderate');
+  const r17 = C.score8q(Q, mk({ s4: 'yes', s5: 'yes' })); assert.strictEqual(r17.total, 17); assert.strictEqual(r17.level, 'severe'); assert.strictEqual(r17.severe, true);
+});
+t('daily score 2..10, invalid rejected', () => {
+  assert.strictEqual(C.scoreDaily(Q, { d1: 1, d2: 1 }).total, 2);
+  assert.strictEqual(C.scoreDaily(Q, { d1: 5, d2: 5 }).total, 10);
+  assert.throws(() => C.scoreDaily(Q, { d1: 0, d2: 3 }));
+});
+t('daily record date = previous day, across month/year', () => {
+  assert.strictEqual(C.dailyRecordDate(Q, '2026-12-07'), '2026-12-06');
+  assert.strictEqual(C.dailyRecordDate(Q, '2027-01-01'), '2026-12-31');
+  assert.strictEqual(C.dailyRecordDate(Q, '2028-03-01'), '2028-02-29');
+});
+t('9Q due after 14 days', () => {
+  assert.strictEqual(C.next9q(Q, [], '2026-12-07').due, true);
+  const a = [{ type: '9q', date: '2026-12-01', at: '2026-12-01T10:00' }];
+  assert.strictEqual(C.next9q(Q, a, '2026-12-07').remaining, 8);
+  assert.strictEqual(C.next9q(Q, a, '2026-12-14').due, false);
+  assert.strictEqual(C.next9q(Q, a, '2026-12-15').due, true);
+});
+t('pending months: none in first month, cross-year list', () => {
+  assert.deepStrictEqual(C.pendingMonths('2026-12-07', '2026-12-31', []), []);
+  assert.deepStrictEqual(C.pendingMonths('2026-11-20', '2027-02-03', []), ['2026-11', '2026-12', '2027-01']);
+  assert.deepStrictEqual(C.pendingMonths('2026-11-20', '2027-02-03', ['2026-12']), ['2026-11', '2027-01']);
+});
+t('monthly report: month with no data', () => {
+  const r = C.monthlyReport(Q, [], [], '2027-01', 'now');
+  assert.strictEqual(r.daysAnswered, 0); assert.strictEqual(r.daysInMonth, 31);
+  assert.strictEqual(r.dailyStats, null); assert.deepStrictEqual(r.q9, []); assert.deepStrictEqual(r.risk, []);
+  assert.strictEqual(r.compare.dailyMean.result, null); assert.strictEqual(r.compare.prevMonth, '2026-12');
+});
+t('monthly report: January compares with previous December (cross-year)', () => {
+  const daily = [
+    { date: '2026-12-30', total: 8 }, { date: '2026-12-31', total: 6 },
+    { date: '2027-01-01', total: 4 }, { date: '2027-01-02', total: 4 }, { date: '2027-02-01', total: 10 }
+  ];
+  const as = [
+    { type: '9q', date: '2026-12-20', at: '2026-12-20T09:00', total: 14, level: 'moderate', helpCard: false },
+    { type: '9q', date: '2027-01-10', at: '2027-01-10T09:00', total: 8, level: 'mild', helpCard: true },
+    { type: '8q', date: '2027-01-10', at: '2027-01-10T09:05', total: 1, level: 'mild', helpCard: true }
+  ];
+  const r = C.monthlyReport(Q, daily, as, '2027-01', 'now');
+  assert.strictEqual(r.daysAnswered, 2);
+  assert.strictEqual(r.dailyStats.mean, 4); assert.strictEqual(r.dailyStats.min, 4); assert.strictEqual(r.dailyStats.max, 4);
+  assert.deepStrictEqual(r.compare.dailyMean, { prev: 7, cur: 4, result: 'better' });
+  assert.deepStrictEqual(r.compare.q9Last, { prev: 14, cur: 8, result: 'better' });
+  assert.strictEqual(r.q9.length, 1); assert.strictEqual(r.q8.length, 1);
+  assert.deepStrictEqual(r.risk, [{ date: '2027-01-10', types: ['9q', '8q'] }]);
+  const feb = C.monthlyReport(Q, daily, as, '2027-02', 'now');
+  assert.deepStrictEqual(feb.compare.dailyMean, { prev: 4, cur: 10, result: 'worse' });
+  assert.strictEqual(feb.daysInMonth, 28);
+});
+t('compare same', () => { assert.strictEqual(C.compare(5.04, 4.96), 'same'); });
+t('stats: mean/sd/min/max/slope', () => {
+  const s = C.stats([{ x: 0, y: 2 }, { x: 1, y: 4 }, { x: 2, y: 6 }]);
+  assert.strictEqual(s.mean, 4); assert.strictEqual(s.min, 2); assert.strictEqual(s.max, 6); assert.strictEqual(s.slope, 2); assert.strictEqual(s.sd, 2);
+});
+t('backup validation', () => {
+  assert.throws(() => C.validateBackup({}));
+  assert.ok(C.validateBackup({ format: 'mdd-backup', version: 1, daily: [], assessments: [], reports: [], meta: [] }));
+  assert.throws(() => C.validateBackup({ format: 'mdd-backup', version: 1, daily: [{ date: 'x', total: 1 }], assessments: [], reports: [], meta: [] }));
+});
+console.log(pass + ' tests passed');

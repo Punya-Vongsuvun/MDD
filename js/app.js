@@ -1,0 +1,630 @@
+/* MDD — แอปติดตามอาการ (ข้อมูลอยู่ในเครื่องเท่านั้น) */
+(function () {
+  'use strict';
+  var C = window.Core, DB = window.DB, J = window.Jelly, CH = window.Charts;
+  var Q = null;
+  var view = document.getElementById('view');
+  var charts = [];
+  var calmReasons = {};
+  var session = null;      // แบบประเมินที่กำลังตอบ
+  var lastResult = null;   // ผลที่เพิ่งบันทึก (ไว้แสดงหน้าผล)
+
+  var DISCLAIMER = 'แอปนี้ใช้ติดตามอาการ ไม่ใช่การวินิจฉัย และไม่ใช้แทนการพบแพทย์';
+  var CMP = { better: 'ดีขึ้น', same: 'คงที่', worse: 'แย่ลง' };
+
+  // ---------- ตัวช่วย ----------
+  function esc(s) { return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function today() { return C.dateKey(new Date()); }
+  function thaiDate(k) { return C.parseKey(k).toLocaleDateString('th-TH', { day: 'numeric', month: 'long', year: 'numeric' }); }
+  function thaiShort(k) { return C.parseKey(k).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }); }
+  function thaiMonth(mk) { return C.parseKey(mk + '-01').toLocaleDateString('th-TH', { month: 'long', year: 'numeric' }); }
+  function fmt(v) { return v === null || v === undefined ? '–' : (Math.round(v * 10) / 10).toLocaleString('th-TH', { maximumFractionDigits: 1 }); }
+  function go(h) { if (location.hash === h) render(); else location.hash = h; }
+  function setCalm(key, on) { if (on) calmReasons[key] = 1; else delete calmReasons[key]; J.setCalm(Object.keys(calmReasons).length > 0); }
+  function sortByAt(a, b) { return a.at < b.at ? -1 : 1; }
+
+  function cleanup() {
+    charts.forEach(function (c) { c.destroy(); }); charts = [];
+    view.querySelectorAll('.jelly').forEach(function (el) { J.destroy(el); });
+    document.querySelectorAll('.companion').forEach(function (el) { J.destroy(el); });
+    setCalm('page', false);
+  }
+  function mountJelly(sel, type, opts) {
+    var host = view.querySelector(sel); if (!host) return null;
+    var el = J.create(type, opts); host.appendChild(el); return el;
+  }
+  function cluster(sel) {
+    var layout = [
+      ['cloud', 2, 6, 88], ['moon', 27, 0, 84], ['sprout', 52, 0, 88], ['pebble', 75, 8, 86],
+      ['mochi', -2, 86, 100], ['drop', 23, 78, 104], ['yolk', 49, 82, 102], ['peach', 73, 86, 100]
+    ];
+    var host = view.querySelector(sel);
+    layout.forEach(function (p, i) {
+      var el = J.create(p[0], { size: p[3] });
+      el.style.left = p[1] + '%'; el.style.top = p[2] + 'px'; el.style.zIndex = i < 4 ? 1 : 2;
+      host.appendChild(el);
+    });
+  }
+
+  // ---------- ข้อความกำกับ ----------
+  function sourceBlock(type) {
+    var ins = Q.instruments[type], s = Q.sources;
+    if (type === 'daily') {
+      return '<div class="source"><b>' + esc(ins.name) + '</b><br>' +
+        'คำถาม: 2Q plus — ' + esc(s.dmh_manual.publisher) + '<br>' +
+        'ปรับช่วงเวลาและสเกลตาม: Bauer AM et al., J Med Internet Res 2018;20(6):e10001<br>' +
+        'ช่วงเวลาที่ถาม: ' + esc(ins.recallPeriod) + '</div>' +
+        '<div class="notice">' + esc(ins.officialStatusNotice) + '</div>';
+    }
+    return '<div class="source"><b>' + esc(ins.name) + '</b><br>' +
+      'หน่วยงาน: ' + esc(ins.publisher) + (ins.developer ? '<br>ผู้พัฒนา: ' + esc(ins.developer) : '') + '<br>' +
+      'ช่วงเวลาที่ถามย้อนหลัง: ' + esc(ins.recallPeriod) + '<br>' +
+      'ที่มา: ' + esc(s.dmh_manual.title) + ' (' + esc(s.dmh_manual.publisher) + ')</div>';
+  }
+  function helpCardHtml() {
+    return Q.helplines.map(function (h) {
+      return '<a class="btn call" href="tel:' + esc(h.number) + '"><span class="call-in">โทร ' + esc(h.number) +
+        '<small>' + esc(h.name) + (h.hours ? ' (' + esc(h.hours) + ')' : '') + '</small></span></a>';
+    }).join('');
+  }
+  function helpCard() {
+    return '<section class="card help-card"><h2>ขอความช่วยเหลือได้ทันที</h2>' +
+      '<p class="muted">กดปุ่มเพื่อโทรออก</p>' + helpCardHtml() + '</section>';
+  }
+  function disclaimer() { return '<p class="disclaimer">' + esc(DISCLAIMER) + '</p>'; }
+
+  // ---------- แผ่นล่าง (sheet) ----------
+  function sheet(html, onClose) {
+    var bd = document.createElement('div');
+    bd.className = 'sheet-backdrop';
+    bd.innerHTML = '<div class="sheet" role="dialog" aria-modal="true">' + html + '</div>';
+    document.body.appendChild(bd);
+    function close(v) { bd.remove(); if (onClose) onClose(v); }
+    bd.addEventListener('click', function (e) {
+      if (e.target === bd) close(null);
+      var b = e.target.closest('[data-v]'); if (b) close(b.getAttribute('data-v'));
+    });
+    return close;
+  }
+  function confirmSheet(title, text, okLabel, danger) {
+    return new Promise(function (res) {
+      sheet('<h2>' + esc(title) + '</h2><p class="muted">' + esc(text) + '</p>' +
+        '<button class="btn ' + (danger ? 'danger' : '') + '" data-v="ok">' + esc(okLabel) + '</button>' +
+        '<button class="btn-text" data-v="cancel">ยกเลิก</button>', function (v) { res(v === 'ok'); });
+    });
+  }
+  function openHelp() {
+    setCalm('sheet', true);
+    sheet('<h2>ต้องการความช่วยเหลือตอนนี้</h2><p class="muted">กดปุ่มเพื่อโทรออก</p>' + helpCardHtml() +
+      '<button class="btn-text" data-v="close">ปิด</button>', function () { setCalm('sheet', false); });
+  }
+  document.getElementById('helpFab').addEventListener('click', openHelp);
+
+  // ---------- Onboarding ----------
+  var OB = [
+    { jelly: 'drop', badge: 'ยินดีต้อนรับ', title: 'MDD', text: 'บันทึกอาการสั้นๆ ทุกวัน ทำแบบประเมิน 9Q ทุก 2 สัปดาห์ แล้วดูกราฟและสรุปรายเดือนเพื่อนำไปคุยกับแพทย์' },
+    { jelly: 'mochi', badge: 'ความเป็นส่วนตัว', title: 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น', text: 'แอปไม่ส่งข้อมูลออกนอกเครื่อง Safari อาจลบข้อมูลของเว็บที่ไม่ได้เปิดใช้นาน จึงควรสำรองข้อมูลเป็นไฟล์ไว้เป็นระยะ (เมนูตั้งค่า)' },
+    { jelly: 'yolk', badge: 'ข้อจำกัด', title: 'ไม่ใช่การวินิจฉัย', text: DISCLAIMER + ' หากต้องการความช่วยเหลือ กดปุ่ม "ต้องการความช่วยเหลือตอนนี้" ด้านบนได้ทุกหน้า' }
+  ];
+  function vOnboarding() {
+    view.innerHTML = '<div class="ob"><div class="ob-stage" id="obStage"></div>' +
+      '<div class="ob-track" id="obTrack">' + OB.map(function (p) {
+        return '<section class="ob-page"><span class="badge">' + esc(p.badge) + '</span><h1>' + esc(p.title) + '</h1><p class="muted" style="font-size:16px">' + esc(p.text) + '</p></section>';
+      }).join('') + '</div>' +
+      '<div class="dots" id="obDots">' + OB.map(function () { return '<span></span>'; }).join('') + '</div>' +
+      '<button class="btn" id="obNext">ถัดไป</button><button class="btn-text" id="obSkip">ข้าม</button></div>';
+    var track = view.querySelector('#obTrack'), stage = view.querySelector('#obStage');
+    var idx = -1, cur = null;
+    function show(i) {
+      if (i === idx) return;
+      idx = i;
+      var el = J.create(OB[i].jelly);
+      if (cur) {
+        var old = cur; old.classList.add('leave'); setTimeout(function () { J.destroy(old); }, 300);
+        el.classList.add('enter');
+        requestAnimationFrame(function () { requestAnimationFrame(function () { el.classList.remove('enter'); }); });
+      }
+      stage.appendChild(el); cur = el;
+      view.querySelectorAll('#obDots span').forEach(function (d, k) { d.classList.toggle('on', k === i); });
+      view.querySelector('#obNext').textContent = i === OB.length - 1 ? 'เริ่มใช้งาน' : 'ถัดไป';
+      view.querySelector('#obSkip').style.visibility = i === OB.length - 1 ? 'hidden' : 'visible';
+    }
+    show(0);
+    track.addEventListener('scroll', function () {
+      var i = Math.round(track.scrollLeft / track.clientWidth);
+      show(Math.max(0, Math.min(OB.length - 1, i)));
+    }, { passive: true });
+    function finish() {
+      Promise.all([DB.setMeta('onboarded', true), DB.getMeta('startDate', null)]).then(function (r) {
+        return r[1] ? null : DB.setMeta('startDate', today());
+      }).then(function () { go('#/home'); });
+    }
+    view.querySelector('#obNext').addEventListener('click', function () {
+      if (idx >= OB.length - 1) return finish();
+      track.scrollTo({ left: (idx + 1) * track.clientWidth, behavior: 'smooth' });
+      show(idx + 1);
+    });
+    view.querySelector('#obSkip').addEventListener('click', finish);
+  }
+
+  // ---------- หน้าหลัก ----------
+  function vHome() {
+    return Promise.all([DB.all('daily'), DB.all('assessments')]).then(function (r) {
+      var daily = r[0].sort(function (a, b) { return a.date < b.date ? -1 : 1; }), as = r[1].sort(sortByAt);
+      var t = today(), rec = C.dailyRecordDate(Q, t);
+      var todayRec = daily.filter(function (d) { return d.date === rec; })[0];
+      var n9 = C.next9q(Q, as, t);
+      var last9 = as.filter(function (a) { return a.type === '9q'; }).pop();
+      var last8 = as.filter(function (a) { return a.type === '8q'; }).pop();
+      var lastD = daily[daily.length - 1];
+      var severe = (last9 && last9.severe) || (last8 && last8.severe);
+      setCalm('page', !!severe);
+
+      var h = '<h1>MDD</h1><p class="muted">' + esc(thaiDate(t)) + '</p>' +
+        '<div class="cluster" id="homeCluster" aria-hidden="true"></div>';
+      if (n9.last && n9.due) {
+        h += '<section class="card due-banner"><span class="badge">ครบ 14 วันแล้ว</span>' +
+          '<h2 style="margin-top:10px">ถึงเวลาทำแบบประเมิน 9Q</h2><p class="muted">ครั้งล่าสุด ' + esc(thaiDate(n9.last.date)) + '</p>' +
+          '<a class="btn" href="#/quiz/9q">ทำแบบประเมิน 9Q</a></section>';
+      }
+      h += '<section class="card"><h2>วันนี้</h2><p class="muted">แบบประเมินรายวัน · ถามถึงเมื่อวาน (' + esc(thaiDate(rec)) + ')</p>';
+      if (todayRec) {
+        h += '<div class="row"><span>ตอบแล้ว</span><span class="big-num">' + todayRec.total + '<small> / ' + Q.instruments.daily.totalScoreRange[1] + '</small></span></div>' +
+          '<a class="btn light" href="#/quiz/daily">แก้ไขคำตอบ</a>';
+      } else {
+        h += '<a class="btn" href="#/quiz/daily">เริ่มตอบ (2 ข้อ)</a>';
+      }
+      h += '</section>';
+
+      h += '<section class="card"><h2>แบบประเมิน 9Q</h2>';
+      if (!n9.last) h += '<p class="muted">ยังไม่เคยทำ · ทำทุก ' + n9.every + ' วัน</p><a class="btn" href="#/quiz/9q">ทำแบบประเมิน 9Q</a>';
+      else if (n9.due) h += '<p class="muted">ครบกำหนดแล้ว</p>';
+      else h += '<div class="row"><span class="muted">ครั้งถัดไปในอีก</span><span class="big-num">' + n9.remaining + '<small> วัน</small></span></div>' +
+        '<p class="muted small">ครั้งล่าสุด ' + esc(thaiDate(n9.last.date)) + '</p>';
+      h += '</section>';
+
+      h += '<section class="card"><h2>คะแนนล่าสุด</h2>' +
+        kv('รายวัน', lastD ? lastD.total + ' / ' + Q.instruments.daily.totalScoreRange[1] : '–', lastD ? thaiDate(lastD.date) : 'ยังไม่มีข้อมูล') +
+        kv('9Q', last9 ? last9.total + ' / ' + Q.instruments['9q'].totalScoreRange[1] : '–', last9 ? last9.label + ' · ' + thaiDate(last9.date) : 'ยังไม่มีข้อมูล') +
+        kv('8Q', last8 ? last8.total + ' / ' + Q.instruments['8q'].totalScoreRange[1] : '–', last8 ? (last8.label ? last8.label + ' · ' : '') + thaiDate(last8.date) : 'ยังไม่มีข้อมูล') +
+        '</section>' + disclaimer();
+      view.innerHTML = h;
+      cluster('#homeCluster');
+    });
+  }
+  function kv(k, v, sub) {
+    return '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '<span class="muted small">' + esc(sub) + '</span></span></div>';
+  }
+
+  // ---------- หน้าตอบคำถาม ----------
+  function startSession(type, extra) {
+    session = { type: type, idx: 0, answers: {}, helpShown: false };
+    if (extra) for (var k in extra) session[k] = extra[k];
+  }
+  function sessionItems() {
+    var ins = Q.instruments[session.type];
+    return session.type === '8q' ? C.items8q(Q, session.answers) : ins.items;
+  }
+  function optionsFor(item) {
+    var ins = Q.instruments[session.type];
+    if (session.type === 'daily') return ins.options.map(function (o) { return { v: o.score, n: o.score, label: o.label || '' }; });
+    if (session.type === '9q') return ins.options.map(function (o) { return { v: o.score, n: o.score, label: o.label }; });
+    var opts = item.options || ins.options;
+    return opts.map(function (o) { return { v: o.key, n: item.scores[o.key], label: o.label }; });
+  }
+  function vQuiz(type) {
+    if (!session || session.type !== type) {
+      if (type === '8q') { go('#/home'); return; }   // 8Q เปิดจากผล 9Q เท่านั้น
+      startSession(type);
+      if (type === 'daily') {
+        var rec = C.dailyRecordDate(Q, today());
+        return DB.get('daily', rec).then(function (r) {
+          if (r) { session.answers = { d1: r.d1, d2: r.d2 }; session.existing = r; }
+          renderQuiz();
+        });
+      }
+    }
+    renderQuiz();
+  }
+  function renderQuiz() {
+    var ins = Q.instruments[session.type];
+    var items = sessionItems();
+    if (session.idx >= items.length) session.idx = items.length - 1;
+    var item = items[session.idx];
+    var pct = Math.round(session.idx / items.length * 100);
+    var stem = ins.stem ? '<p class="muted">' + esc(ins.stem) + '</p>' : '';
+    var pre = session.type === '8q' && session.idx === 0 ? '<p class="notice">ผล 9Q มากกว่า 7 จึงต่อด้วยแบบประเมิน 8Q</p>' : '';
+    view.innerHTML =
+      '<div class="quiz-top"><button class="back-btn" id="qBack">‹ ย้อนกลับ</button><div class="progress" aria-hidden="true"><i style="width:' + pct + '%"></i></div></div>' +
+      '<p class="qcount">' + esc(ins.name) + ' · ข้อ ' + (session.idx + 1) + ' / ' + items.length + '</p>' + pre + stem +
+      '<div class="qtext">' + esc(item.text) + '</div>' +
+      '<div class="opts" role="group">' + optionsFor(item).map(function (o) {
+        var sel = session.answers[item.id] === o.v;
+        return '<button class="opt" data-v="' + esc(o.v) + '" aria-pressed="' + sel + '"><span class="n">' + esc(o.n) + '</span><span>' + esc(o.label) + '</span></button>';
+      }).join('') + '</div>' +
+      sourceBlock(session.type) + disclaimer() + '<div class="quiz-pad"></div>';
+    if (!document.querySelector('.companion')) {
+      var comp = J.create(session.type === '8q' ? 'cloud' : (session.type === '9q' ? 'mochi' : 'drop'));
+      comp.classList.add('companion');
+      document.body.appendChild(comp);
+    }
+    view.querySelector('#qBack').addEventListener('click', function () {
+      if (session.idx > 0) { session.idx--; renderQuiz(); }
+      else { var t = session.type; session = null; go(t === '8q' ? '#/result' : '#/home'); }
+    });
+    view.querySelectorAll('.opt').forEach(function (b) {
+      b.addEventListener('click', function () { choose(item, b.getAttribute('data-v')); });
+    });
+    window.scrollTo(0, 0);
+  }
+  function choose(item, raw) {
+    var v = session.type === '8q' ? raw : +raw;
+    session.answers[item.id] = v;
+    if (session.type === '8q' && item.id === 's3' && v !== 'yes') delete session.answers.s3a;
+    view.querySelectorAll('.opt').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === String(raw))); });
+    // การ์ดช่วยเหลือแสดงทันทีเมื่อเข้าเงื่อนไข
+    var trigger = false;
+    if (session.type === '9q' && item.id === 'q9' && v > 0) trigger = true;
+    if (session.type === '8q') {
+      var part = 0; C.items8q(Q, session.answers).forEach(function (it) { if (session.answers[it.id] in it.scores) part += it.scores[session.answers[it.id]]; });
+      if (part >= 1) trigger = true;
+    }
+    var next = function () {
+      var items = sessionItems();
+      if (session.idx < items.length - 1) { session.idx++; renderQuiz(); } else finishQuiz();
+    };
+    if (trigger && !session.helpShown) {
+      session.helpShown = true;
+      setCalm('sheet', true);
+      setTimeout(function () {
+        sheet('<h2>ขอความช่วยเหลือได้ทันที</h2><p class="muted">กดปุ่มเพื่อโทรออก หรือทำแบบประเมินต่อ</p>' + helpCardHtml() +
+          '<button class="btn light" data-v="go">ทำแบบประเมินต่อ</button>', function () { setCalm('sheet', false); next(); });
+      }, 200);
+      return;
+    }
+    setTimeout(next, 220);
+  }
+  function finishQuiz() {
+    var s = session, t = today(), now = new Date().toISOString();
+    var p;
+    if (s.type === 'daily') {
+      var r = C.scoreDaily(Q, s.answers), rec = C.dailyRecordDate(Q, t);
+      var row = { date: rec, d1: s.answers.d1, d2: s.answers.d2, total: r.total, answeredOn: t,
+                  createdAt: s.existing ? s.existing.createdAt : now, updatedAt: now };
+      p = DB.put('daily', row).then(function () { lastResult = { daily: row }; return '#/result'; });
+    } else if (s.type === '9q') {
+      var r9 = C.score9q(Q, s.answers);
+      var a9 = { type: '9q', date: t, at: now, answers: s.answers, total: r9.total, level: r9.level, label: r9.label, helpCard: r9.helpCard, severe: r9.severe };
+      p = DB.put('assessments', a9).then(function (id) {
+        a9.id = id; lastResult = { q9: a9 };
+        if (r9.needs8q) { startSession('8q', { linkedTo: id }); return '#/quiz/8q'; }
+        return '#/result';
+      });
+    } else {
+      var r8 = C.score8q(Q, s.answers);
+      var a8 = { type: '8q', date: t, at: now, answers: s.answers, total: r8.total, level: r8.level, label: r8.label, helpCard: r8.helpCard, severe: r8.severe, linkedTo: s.linkedTo };
+      p = DB.put('assessments', a8).then(function (id) { a8.id = id; lastResult = lastResult || {}; lastResult.q8 = a8; return '#/result'; });
+    }
+    if (s.type !== '9q' || !C.score9q(Q, s.answers).needs8q) session = null;
+    saving(p);
+  }
+
+  // ---------- หน้าบันทึก ----------
+  function saving(promise, title, text) {
+    cleanup();
+    document.body.classList.remove('has-tabs');
+    view.innerHTML = '<div class="saving"><div id="savJ"></div><h1>' + esc(title || 'กำลังบันทึก') + '</h1><p class="muted">' + esc(text || 'ข้อมูลเก็บไว้ในเครื่องนี้เท่านั้น') + '</p></div>';
+    var el = mountJelly('#savJ', 'drop', { tappable: false });
+    el.classList.add('is-hop');
+    var wait = new Promise(function (r) { setTimeout(r, 1200); });
+    Promise.all([promise, wait]).then(function (r) { go(r[0]); }).catch(function (e) {
+      view.innerHTML = '<h1>บันทึกไม่สำเร็จ</h1><p class="muted">' + esc(e && e.message) + '</p><a class="btn" href="#/home">กลับหน้าหลัก</a>';
+    });
+  }
+
+  // ---------- หน้าผล ----------
+  function vResult() {
+    if (!lastResult) { go('#/home'); return; }
+    var r = lastResult, h = '', help = false, severe = false;
+    if (r.daily) {
+      h += '<span class="badge">บันทึกแล้ว</span><h1>แบบประเมินรายวัน</h1><p class="muted">ข้อมูลของ ' + esc(thaiDate(r.daily.date)) + '</p>' +
+        '<section class="card"><div class="row"><span>คะแนนรวม</span><span class="big-num">' + r.daily.total + '<small> / ' + Q.instruments.daily.totalScoreRange[1] + '</small></span></div>' +
+        '<p class="muted small">' + esc(Q.instruments.daily.interpretationNote) + '</p></section>' + sourceBlock('daily');
+    }
+    [['q9', '9q'], ['q8', '8q']].forEach(function (p) {
+      var a = r[p[0]]; if (!a) return;
+      help = help || a.helpCard; severe = severe || a.severe;
+    });
+    if (help) h += helpCard();
+    [['q9', '9q'], ['q8', '8q']].forEach(function (p) {
+      var a = r[p[0]]; if (!a) return;
+      var ins = Q.instruments[p[1]];
+      h += '<section class="card"><h2>' + esc(ins.name) + '</h2>' +
+        '<div class="row"><span>คะแนนรวม</span><span class="big-num">' + a.total + '<small> / ' + ins.totalScoreRange[1] + '</small></span></div>' +
+        (a.label ? '<p style="font-weight:700;margin:6px 0 0">' + esc(a.label) + '</p>' : '') + '</section>' + sourceBlock(p[1]);
+    });
+    if (r.q9 || r.q8) h = '<span class="badge">บันทึกแล้ว</span><h1>ผลแบบประเมิน</h1>' + h;
+    var calm = help || severe;
+    view.innerHTML = '<div class="cluster" id="resCluster" aria-hidden="true"></div>' + h +
+      '<a class="btn" href="#/home">กลับหน้าหลัก</a>' + disclaimer();
+    setCalm('page', calm);
+    cluster('#resCluster');
+    if (!calm) setTimeout(function () { J.jumpAll(); }, 350);  // ทุกตัวกระโดดดีใจพร้อมกันครั้งเดียว
+  }
+
+  // ---------- หน้าติดตาม ----------
+  var trackRange = '14';
+  function legend(type) {
+    var b = Q.instruments[type].interpretation;
+    if (!b) return '<p class="muted small" style="margin-top:8px">' + esc(Q.instruments[type].interpretationNote) + '</p>';
+    return '<div class="legend">' + b.map(function (x) {
+      var txt = (x.sourceRange || String(x.min)) + (x.label ? ' ' + x.label : '');
+      return '<span><i style="background:' + CH.BAND_COLORS[x.level] + '"></i>' + esc(txt) + '</span>';
+    }).join('') + '</div>';
+  }
+  function chartCard(type, points, range, id) {
+    var ins = Q.instruments[type];
+    return '<section class="card"><h3>' + esc(ins.name) + '</h3>' +
+      (points.length ? '<div class="chart-box"><canvas id="' + id + '"></canvas></div>' : '<p class="muted" style="margin-top:8px">ยังไม่มีข้อมูลในช่วงนี้</p>') +
+      legend(type) + '</section>';
+  }
+  function drawCharts(sets, opts) {
+    sets.forEach(function (s) {
+      var cv = view.querySelector('#' + s.id);
+      if (cv) charts.push(CH.line(cv, Q, s.type, s.points, s.range, opts));
+    });
+  }
+  function vTrack() {
+    return Promise.all([DB.all('daily'), DB.all('assessments')]).then(function (r) {
+      var daily = r[0], as = r[1], t = today();
+      var from;
+      if (trackRange === 'all') {
+        var dates = daily.map(function (d) { return d.date; }).concat(as.map(function (a) { return a.date; })).sort();
+        from = dates.length ? dates[0] : C.addDays(t, -13);
+      } else from = C.addDays(t, -(+trackRange) + 1);
+      var range = [from, t];
+      var S = C.summarize(Q, daily, as, from, t);
+      var sets = [
+        { type: 'daily', id: 'cD', points: S.daily, range: range },
+        { type: '9q', id: 'c9', points: S.q9, range: range },
+        { type: '8q', id: 'c8', points: S.q8, range: range }
+      ];
+      view.innerHTML = '<h1>ติดตาม</h1><p class="muted">กราฟแยกตามแบบประเมิน แถบสีพื้นหลังคือระดับตามเกณฑ์ต้นฉบับ</p>' +
+        '<div class="seg" id="rangeSeg" style="margin-top:16px">' +
+        [['14', '2 สัปดาห์'], ['30', '1 เดือน'], ['90', '3 เดือน'], ['all', 'ทั้งหมด']].map(function (o) {
+          return '<button data-v="' + o[0] + '" aria-pressed="' + (trackRange === o[0]) + '">' + o[1] + '</button>';
+        }).join('') + '</div>' +
+        '<p class="muted small" style="margin-top:8px;text-align:center">' + esc(thaiDate(from)) + ' – ' + esc(thaiDate(t)) + '</p>' +
+        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + disclaimer();
+      drawCharts(sets);
+      view.querySelector('#rangeSeg').addEventListener('click', function (e) {
+        var b = e.target.closest('button'); if (!b) return;
+        trackRange = b.getAttribute('data-v'); render();
+      });
+    });
+  }
+
+  // ---------- รายงานรายเดือน ----------
+  function generateReports() {
+    return Promise.all([DB.getMeta('startDate', null), DB.all('reports')]).then(function (r) {
+      if (!r[0]) return;
+      var pending = C.pendingMonths(r[0], today(), r[1].map(function (x) { return x.month; }));
+      if (!pending.length) return;
+      return Promise.all([DB.all('daily'), DB.all('assessments')]).then(function (d) {
+        return pending.reduce(function (p, mk) {
+          return p.then(function () { return DB.put('reports', C.monthlyReport(Q, d[0], d[1], mk, new Date().toISOString())); });
+        }, Promise.resolve());
+      });
+    });
+  }
+  function vMonthly() {
+    return DB.all('reports').then(function (reps) {
+      reps.sort(function (a, b) { return a.month < b.month ? 1 : -1; });
+      view.innerHTML = '<h1>สรุปรายเดือน</h1><p class="muted">สร้างให้อัตโนมัติเมื่อเปิดแอปครั้งแรกหลังสิ้นเดือน</p>' +
+        '<section class="card">' + (reps.length ? reps.map(function (r) {
+          return '<a class="list-link" href="#/monthly/' + r.month + '"><span><b>' + esc(thaiMonth(r.month)) + '</b><br><span class="muted small">ตอบรายวัน ' + r.daysAnswered + '/' + r.daysInMonth + ' วัน · 9Q ' + r.q9.length + ' ครั้ง' + (r.q8.length ? ' · 8Q ' + r.q8.length + ' ครั้ง' : '') + '</span></span><span class="chev">›</span></a>';
+        }).join('') : '<p class="muted">ยังไม่มีรายงาน รายงานแรกจะถูกสร้างหลังสิ้นเดือนแรกที่ใช้แอป</p>') + '</section>' + disclaimer();
+    });
+  }
+  function cmpText(c) {
+    if (!c || c.result === null) return '<span class="muted">ไม่มีข้อมูลเทียบ</span>';
+    return '<span class="cmp-' + c.result + '">' + CMP[c.result] + '</span> <span class="muted small">(' + fmt(c.prev) + ' → ' + fmt(c.cur) + ')</span>';
+  }
+  function assessRows(list, type) {
+    if (!list.length) return '<p class="muted">ไม่มี</p>';
+    var max = Q.instruments[type].totalScoreRange[1];
+    return '<table class="t"><tr><th>วันที่</th><th class="num">คะแนน</th><th>ระดับ</th></tr>' + list.map(function (a) {
+      return '<tr><td>' + esc(thaiShort(a.date)) + '</td><td class="num">' + a.total + '/' + max + '</td><td>' + esc(a.label || '–') + '</td></tr>';
+    }).join('') + '</table>';
+  }
+  function riskList(risk) {
+    if (!risk.length) return '<p class="muted">ไม่มี</p>';
+    var nm = { '9q': '9Q ข้อ 9 มีคำตอบ', '8q': '8Q ตั้งแต่ 1 คะแนน' };
+    return '<table class="t">' + risk.map(function (r) {
+      return '<tr><td>' + esc(thaiDate(r.date)) + '</td><td>' + r.types.map(function (x) { return esc(nm[x]); }).join(', ') + '</td></tr>';
+    }).join('') + '</table>';
+  }
+  function vMonthDetail(mk) {
+    return DB.get('reports', mk).then(function (r) {
+      if (!r) { go('#/monthly'); return; }
+      var range = C.monthRange(mk), ds = r.dailyStats;
+      var sets = [
+        { type: 'daily', id: 'mD', points: r.daily, range: range },
+        { type: '9q', id: 'm9', points: r.q9, range: range },
+        { type: '8q', id: 'm8', points: r.q8, range: range }
+      ];
+      view.innerHTML = '<a class="back-btn no-print" href="#/monthly" style="display:inline-flex;align-items:center;text-decoration:none">‹ รายงานทั้งหมด</a>' +
+        '<h1>สรุป ' + esc(thaiMonth(mk)) + '</h1><p class="muted">สร้างเมื่อ ' + esc(thaiDate(C.dateKey(new Date(r.generatedAt)))) + ' · แอป MDD</p>' +
+        '<section class="card"><h3>แบบประเมินรายวัน</h3>' +
+        kv('จำนวนวันที่ตอบ', r.daysAnswered + ' / ' + r.daysInMonth + ' วัน', '') +
+        kv('ค่าเฉลี่ย', fmt(ds && ds.mean), '') + kv('ต่ำสุด', fmt(ds && ds.min), '') + kv('สูงสุด', fmt(ds && ds.max), '') +
+        '<p class="muted small">ช่วงคะแนน ' + Q.instruments.daily.totalScoreRange.join('–') + ' · ' + esc(Q.instruments.daily.interpretationNote) + '</p></section>' +
+        '<section class="card"><h3>' + esc(Q.instruments['9q'].name) + '</h3>' + assessRows(r.q9, '9q') + '</section>' +
+        '<section class="card"><h3>' + esc(Q.instruments['8q'].name) + '</h3>' + assessRows(r.q8, '8q') + '</section>' +
+        '<section class="card"><h3>เทียบกับ ' + esc(thaiMonth(r.compare.prevMonth)) + '</h3>' +
+        '<p class="muted small">คำนวณจากตัวเลขเท่านั้น: คะแนนต่ำลง = ดีขึ้น, เท่าเดิม = คงที่, สูงขึ้น = แย่ลง</p>' +
+        '<div class="kv"><span class="k">ค่าเฉลี่ยรายวัน</span><span class="v">' + cmpText(r.compare.dailyMean) + '</span></div>' +
+        '<div class="kv"><span class="k">9Q ครั้งล่าสุดของเดือน</span><span class="v">' + cmpText(r.compare.q9Last) + '</span></div></section>' +
+        '<section class="card"><h3>วันที่มีสัญญาณเสี่ยง</h3>' + riskList(r.risk) + '</section>' +
+        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') +
+        sourceBlock('daily') + sourceBlock('9q') + sourceBlock('8q') + disclaimer() +
+        '<button class="btn no-print" id="pdf">บันทึกเป็น PDF</button>';
+      drawCharts(sets, { animation: false });
+      view.querySelector('#pdf').addEventListener('click', printView);
+    });
+  }
+  function printView() { CH.freezeForPrint(view); window.print(); }
+
+  // ---------- สรุปให้แพทย์ ----------
+  var docRange = null;
+  function trendText(s) {
+    if (!s || s.slope === null) return '–';
+    var v = Math.round(s.slope * 100) / 100;
+    return (v > 0 ? '+' : '') + v.toLocaleString('th-TH') + ' คะแนน/วัน (' + (v > 0 ? 'เพิ่มขึ้น' : v < 0 ? 'ลดลง' : 'คงที่') + ')';
+  }
+  function statRows(label, s, max) {
+    return '<tr><td>' + esc(label) + '</td><td class="num">' + (s ? s.n : 0) + '</td><td class="num">' + fmt(s && s.mean) + '</td><td class="num">' + fmt(s && s.min) + '</td><td class="num">' + fmt(s && s.max) + '</td><td class="num">' + max + '</td></tr>';
+  }
+  function vDoctor() {
+    var t = today();
+    if (!docRange) docRange = [C.addDays(t, -29), t];
+    view.innerHTML = '<h1>สรุปให้แพทย์</h1><p class="muted no-print">เลือกช่วงวันที่ แล้วบันทึกเป็น PDF ขนาด A4</p>' +
+      '<section class="card no-print"><div class="fields"><div class="field"><label for="dFrom">ตั้งแต่</label><input type="date" id="dFrom" value="' + docRange[0] + '" max="' + t + '"></div>' +
+      '<div class="field"><label for="dTo">ถึง</label><input type="date" id="dTo" value="' + docRange[1] + '" max="' + t + '"></div></div>' +
+      '<button class="btn" id="dGo">สร้างสรุป</button></section><div id="dOut"></div>';
+    view.querySelector('#dGo').addEventListener('click', function () {
+      var f = view.querySelector('#dFrom').value, to = view.querySelector('#dTo').value;
+      if (!f || !to || f > to) { confirmSheet('ช่วงวันที่ไม่ถูกต้อง', 'วันเริ่มต้นต้องไม่อยู่หลังวันสิ้นสุด', 'ตกลง'); return; }
+      docRange = [f, to]; buildDoctor();
+    });
+    return buildDoctor();
+  }
+  function buildDoctor() {
+    return Promise.all([DB.all('daily'), DB.all('assessments')]).then(function (r) {
+      charts.forEach(function (c) { c.destroy(); }); charts = [];
+      var S = C.summarize(Q, r[0], r[1], docRange[0], docRange[1]);
+      var range = [docRange[0], docRange[1]], I = Q.instruments;
+      var sets = [
+        { type: 'daily', id: 'dD', points: S.daily, range: range },
+        { type: '9q', id: 'd9', points: S.q9, range: range },
+        { type: '8q', id: 'd8', points: S.q8, range: range }
+      ];
+      var rows = S.daily.map(function (d) { return { date: d.date, at: d.date, type: 'รายวัน', total: d.total, max: I.daily.totalScoreRange[1], label: '–' }; })
+        .concat(S.q9.map(function (a) { return { date: a.date, at: a.at, type: '9Q', total: a.total, max: I['9q'].totalScoreRange[1], label: a.label }; }))
+        .concat(S.q8.map(function (a) { return { date: a.date, at: a.at, type: '8Q', total: a.total, max: I['8q'].totalScoreRange[1], label: a.label || '–' }; }))
+        .sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+      var out = view.querySelector('#dOut');
+      out.innerHTML = '<section class="card"><h2>สรุปอาการ</h2><p class="muted">ช่วง ' + esc(thaiDate(docRange[0])) + ' – ' + esc(thaiDate(docRange[1])) + ' (' + S.days + ' วัน) · สร้างเมื่อ ' + esc(thaiDate(today())) + ' · แอป MDD</p>' +
+        '<table class="t"><tr><th>แบบประเมิน</th><th class="num">ครั้ง</th><th class="num">เฉลี่ย</th><th class="num">ต่ำสุด</th><th class="num">สูงสุด</th><th class="num">เต็ม</th></tr>' +
+        statRows('รายวัน', S.dailyStats, I.daily.totalScoreRange[1]) + statRows('9Q', S.q9Stats, I['9q'].totalScoreRange[1]) + statRows('8Q', S.q8Stats, I['8q'].totalScoreRange[1]) + '</table>' +
+        '<h3 style="margin-top:14px">แนวโน้ม (ความชันเชิงเส้น)</h3>' +
+        kv('รายวัน', trendText(S.dailyStats), '') + kv('9Q', trendText(S.q9Stats), '') + kv('8Q', trendText(S.q8Stats), '') + '</section>' +
+        '<section class="card"><h3>วันที่มีสัญญาณเสี่ยง</h3>' + riskList(S.risk) + '</section>' +
+        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') +
+        '<section class="card"><h3>ตารางคะแนน</h3>' + (rows.length ? '<table class="t"><tr><th>วันที่</th><th>แบบ</th><th class="num">คะแนน</th><th>ระดับ</th></tr>' + rows.map(function (x) {
+          return '<tr><td>' + esc(thaiShort(x.date)) + '</td><td>' + x.type + '</td><td class="num">' + x.total + '/' + x.max + '</td><td>' + esc(x.label) + '</td></tr>';
+        }).join('') + '</table>' : '<p class="muted">ไม่มีข้อมูลในช่วงนี้</p>') + '</section>' +
+        sourceBlock('daily') + sourceBlock('9q') + sourceBlock('8q') + disclaimer() +
+        '<button class="btn no-print" id="pdf">บันทึกเป็น PDF</button>';
+      drawCharts(sets, { animation: false });
+      out.querySelector('#pdf').addEventListener('click', printView);
+    });
+  }
+
+  // ---------- ตั้งค่า ----------
+  function vSettings() {
+    var s = Q.sources;
+    view.innerHTML = '<h1>ตั้งค่า</h1>' +
+      '<section class="card"><h2>สำรองข้อมูล</h2><p class="muted">Safari อาจลบข้อมูลของเว็บที่ไม่ได้เปิดใช้นาน ควรบันทึกไฟล์สำรองไว้เป็นระยะ</p>' +
+      '<button class="btn" id="bk">บันทึกไฟล์สำรอง (JSON)</button>' +
+      '<label class="btn light" for="imp" style="cursor:pointer">นำเข้าไฟล์สำรอง</label><input type="file" id="imp" accept=".json,application/json" hidden></section>' +
+      '<section class="card"><h2>ลบข้อมูลทั้งหมด</h2><p class="muted">ลบทุกอย่างในเครื่องนี้ ย้อนกลับไม่ได้</p><button class="btn danger" id="del">ลบข้อมูลทั้งหมด</button></section>' +
+      '<section class="card"><h2>แหล่งอ้างอิง</h2>' +
+      '<p class="muted" style="margin-top:8px"><b>' + esc(s.dmh_manual.title) + '</b><br>' + esc(s.dmh_manual.subtitle) + '<br>' + esc(s.dmh_manual.publisher) + '<br>' +
+      'ใช้สำหรับ: 2Q plus (ข้อความคำถามรายวัน), 9Q, 8Q<br><a href="' + esc(s.dmh_manual.url) + '" target="_blank" rel="noopener">เปิดเอกสาร</a></p>' +
+      '<p class="muted" style="margin-top:12px"><b>' + esc(s.bauer2018.citation) + '</b><br>ใช้สำหรับ: การปรับแบบรายวัน (ช่วงเวลา "เมื่อวาน" และสเกล 1–5)<br><a href="' + esc(s.bauer2018.url) + '" target="_blank" rel="noopener">เปิดบทความ</a></p>' +
+      '<p class="muted" style="margin-top:12px">กราฟ: Chart.js (MIT License)</p></section>' + disclaimer();
+    view.querySelector('#bk').addEventListener('click', function () {
+      DB.exportAll().then(function (data) {
+        var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = 'mdd-backup-' + today() + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+      });
+    });
+    view.querySelector('#imp').addEventListener('change', function (e) {
+      var f = e.target.files[0]; e.target.value = '';
+      if (!f) return;
+      f.text().then(function (txt) {
+        var data;
+        try { data = C.validateBackup(JSON.parse(txt)); } catch (err) { return confirmSheet('นำเข้าไม่ได้', err.message || 'ไฟล์ไม่ถูกต้อง', 'ตกลง'); }
+        return confirmSheet('นำเข้าไฟล์สำรอง?', 'ข้อมูลทั้งหมดในเครื่องจะถูกแทนที่ด้วยไฟล์นี้ (รายวัน ' + data.daily.length + ' วัน, 9Q/8Q ' + data.assessments.length + ' ครั้ง, รายงาน ' + data.reports.length + ' เดือน)', 'นำเข้า', false)
+          .then(function (ok) {
+            if (!ok) return;
+            return DB.replaceAll(data).then(generateReports).then(function () {
+              return confirmSheet('นำเข้าเรียบร้อย', 'ข้อมูลจากไฟล์สำรองพร้อมใช้งานแล้ว', 'ตกลง');
+            }).then(function () { go('#/home'); });
+          });
+      });
+    });
+    view.querySelector('#del').addEventListener('click', function () {
+      confirmSheet('ลบข้อมูลทั้งหมด?', 'ข้อมูลรายวัน 9Q 8Q และรายงานทั้งหมดในเครื่องนี้จะถูกลบ', 'ลบ', true).then(function (ok1) {
+        if (!ok1) return;
+        return confirmSheet('ยืนยันอีกครั้ง', 'ลบแล้วกู้คืนไม่ได้ ถ้ายังไม่ได้สำรองข้อมูล ให้กดยกเลิก', 'ยืนยันลบทั้งหมด', true).then(function (ok2) {
+          if (!ok2) return;
+          return DB.clearAll().then(function () { session = null; lastResult = null; go('#/onboarding'); });
+        });
+      });
+    });
+  }
+
+  // ---------- เราเตอร์ ----------
+  var TABS = ['home', 'track', 'monthly', 'doctor', 'settings'];
+  function render() {
+    var h = location.hash.replace(/^#\//, '') || 'home';
+    var parts = h.split('/');
+    var page = parts[0];
+    cleanup();
+    document.body.classList.toggle('has-tabs', TABS.indexOf(page) >= 0);
+    document.querySelectorAll('.tabbar a').forEach(function (a) {
+      if (a.getAttribute('data-tab') === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    window.scrollTo(0, 0);
+    return DB.getMeta('onboarded', false).then(function (ob) {
+      if (!ob && page !== 'onboarding') { go('#/onboarding'); return; }
+      switch (page) {
+        case 'onboarding': return vOnboarding();
+        case 'quiz': return vQuiz(parts[1]);
+        case 'result': return vResult();
+        case 'track': return vTrack();
+        case 'monthly': return parts[1] ? vMonthDetail(parts[1]) : vMonthly();
+        case 'doctor': return vDoctor();
+        case 'settings': return vSettings();
+        default: return vHome();
+      }
+    });
+  }
+  // decor
+  (function () {
+    var layer = document.querySelector('.deco-layer');
+    var cols = ['#b9f27c', '#ffc6d9', '#bfe3ff', '#ffe08a', '#d9c8ff'];
+    [[6, 16, 10], [90, 10, 14], [93, 48, 8], [3, 64, 12], [82, 86, 10], [18, 94, 8]].forEach(function (d, i) {
+      var el = document.createElement('div'); el.className = 'deco';
+      el.style.cssText = 'left:' + d[0] + 'vw;top:' + d[1] + 'vh;width:' + d[2] + 'px;height:' + d[2] + 'px;background:' + cols[i % 5];
+      layer.appendChild(el);
+    });
+  })();
+
+  fetch('questions.json').then(function (r) { return r.json(); }).then(function (q) {
+    Q = q;
+    return generateReports();
+  }).then(function () {
+    window.addEventListener('hashchange', render);
+    return render();
+  }).catch(function (e) {
+    view.innerHTML = '<h1>เปิดแอปไม่สำเร็จ</h1><p class="muted">' + esc(e && e.message) + '</p>';
+  });
+
+  window.__mdd = { generateReports: generateReports, render: render };
+})();
