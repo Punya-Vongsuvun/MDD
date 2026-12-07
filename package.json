@@ -1,0 +1,12 @@
+{
+  "name": "mdd",
+  "private": true,
+  "description": "MDD — web app ติดตามอาการโรคซึมเศร้า (static, ไม่มี server)",
+  "scripts": {
+    "build:jelly": "esbuild src/jelly3d.js --bundle --format=iife --minify --target=safari15 --legal-comments=eof --outfile=js/jelly.js"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.187.0"
+  }
+}

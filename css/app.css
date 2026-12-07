@@ -37,6 +37,7 @@ a { color: inherit; }
 /* โครงหน้า */
 #view {
   position: relative; z-index: 1;
+  overflow-x: clip; /* canvas ของเยลลี่ 3D ใหญ่กว่ากล่อง ไม่ให้ดันหน้าจนเลื่อนซ้ายขวาได้ */
   max-width: 480px; margin: 0 auto;
   padding: calc(var(--sat) + 64px) calc(var(--sar) + 20px) calc(var(--sab) + 28px) calc(var(--sal) + 20px);
 }
