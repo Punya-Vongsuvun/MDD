@@ -173,11 +173,10 @@
       '<stop offset="0" stop-color="' + c[0] + '" stop-opacity=".75"/><stop offset="1" stop-color="' + c[0] + '" stop-opacity="0"/></radialGradient>' +
       '<radialGradient id="s' + id + '" gradientUnits="userSpaceOnUse" cx="' + (g[0] - 4) + '" cy="' + (g[1] - 10) + '" r="' + (g[2] * 0.95) + '">' +
       '<stop offset=".55" stop-color="' + c[3] + '" stop-opacity="0"/><stop offset="1" stop-color="#3a2a66" stop-opacity=".26"/></radialGradient>' +
-      // ผิวนุ่มฟู: ขอบตัวสั่นเล็กน้อยด้วย noise แล้วเบลอบางๆ
+      // ผิวนุ่มฟู: ขอบตัวเป็นขนด้วย noise (ไม่เบลอ ให้ตัวคม — ผู้ใช้เลือก)
       '<filter id="fur' + id + '" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">' +
       '<feTurbulence type="fractalNoise" baseFrequency=".75" numOctaves="3" seed="' + seed + '" result="n"/>' +
-      '<feDisplacementMap in="SourceGraphic" in2="n" scale="7.5" xChannelSelector="R" yChannelSelector="G" result="d"/>' +
-      '<feGaussianBlur in="d" stdDeviation=".9"/></filter>' +
+      '<feDisplacementMap in="SourceGraphic" in2="n" scale="7.5" xChannelSelector="R" yChannelSelector="G"/></filter>' +
       '<filter id="blur' + id + '" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.4"/></filter>' +
       '<filter id="soft' + id + '" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.2"/></filter>' +
       '<filter id="shd' + id + '" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="3.2"/></filter>' +
@@ -192,7 +191,7 @@
       '<g clip-path="url(#c' + id + ')">' +
       '<rect width="120" height="120" fill="url(#g' + id + ')"/>' +
       '<rect width="120" height="120" fill="url(#s' + id + ')"/>' +
-      '<ellipse cx="' + hl[0] + '" cy="' + hl[1] + '" rx="' + hl[2] + '" ry="' + hl[3] + '" transform="rotate(' + hl[4] + ' ' + hl[0] + ' ' + hl[1] + ')" fill="#fff" opacity=".5" filter="url(#blur' + id + ')"/>' +
+      '<ellipse cx="' + hl[0] + '" cy="' + hl[1] + '" rx="' + hl[2] + '" ry="' + hl[3] + '" transform="rotate(' + hl[4] + ' ' + hl[0] + ' ' + hl[1] + ')" fill="#fff" opacity=".3" filter="url(#blur' + id + ')"/>' +
       '</g></g>' +
       '<g class="j-face">' + cheeks +
       '<g class="j-eyes">' + eyes + '</g>' +
