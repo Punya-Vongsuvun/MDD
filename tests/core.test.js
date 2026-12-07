@@ -59,10 +59,28 @@ t('8Q boundaries 0/1/8/9/16/17 + help card ≥1', () => {
   const r16b = C.score8q(Q, mk({ s3: 'yes', s3a: 'can', s2: 'yes', s4: 'yes' })); assert.strictEqual(r16b.total, 16); assert.strictEqual(r16b.level, 'moderate');
   const r17 = C.score8q(Q, mk({ s4: 'yes', s5: 'yes' })); assert.strictEqual(r17.total, 17); assert.strictEqual(r17.level, 'severe'); assert.strictEqual(r17.severe, true);
 });
-t('daily score 2..10, invalid rejected', () => {
-  assert.strictEqual(C.scoreDaily(Q, { d1: 1, d2: 1 }).total, 2);
-  assert.strictEqual(C.scoreDaily(Q, { d1: 5, d2: 5 }).total, 10);
-  assert.throws(() => C.scoreDaily(Q, { d1: 0, d2: 3 }));
+t('daily score 9..45 (9 items), help card when item 9 > 1, invalid rejected', () => {
+  const all = v => { const a = {}; for (let k = 1; k <= 9; k++) a['d' + k] = v; return a; };
+  assert.strictEqual(Q.instruments.daily.items.length, 9);
+  assert.deepStrictEqual(Q.instruments.daily.items.map(i => i.text), Q.instruments['9q'].items.map(i => i.text));
+  assert.strictEqual(C.scoreDaily(Q, all(1)).total, 9);
+  assert.strictEqual(C.scoreDaily(Q, all(5)).total, 45);
+  assert.strictEqual(C.scoreDaily(Q, all(1)).helpCard, false);
+  assert.strictEqual(C.scoreDaily(Q, Object.assign(all(1), { d9: 2 })).helpCard, true);
+  assert.strictEqual(C.scoreDaily(Q, Object.assign(all(5), { d9: 1 })).helpCard, false);
+  assert.throws(() => C.scoreDaily(Q, { d1: 3, d2: 3 }));
+  assert.throws(() => C.scoreDaily(Q, Object.assign(all(1), { d4: 0 })));
+  assert.strictEqual(C.isCurrentDaily(Q, Object.assign({ date: 'x' }, all(2))), true);
+  assert.strictEqual(C.isCurrentDaily(Q, { date: 'x', d1: 3, d2: 3, total: 6 }), false);
+});
+t('med summary counts taken / not taken per dose; daily risk days', () => {
+  const m = (taken, mg) => ({ name: 'A', mg: mg || 50, count: 1, time: '08:00', taken });
+  const rows = [{ date: '2026-12-01', meds: [m(true)] }, { date: '2026-12-02', meds: [m(false)] }, { date: '2026-12-03', meds: [m(true, 100)] }, { date: '2026-12-04' }];
+  assert.deepStrictEqual(C.medSummary(rows), [
+    { name: 'A', mg: 50, count: 1, time: '08:00', taken: 1, notTaken: 1 },
+    { name: 'A', mg: 100, count: 1, time: '08:00', taken: 1, notTaken: 0 }]);
+  const risk = C.riskDays([{ type: '9q', date: '2026-12-02', helpCard: true }], '2026-12-01', '2026-12-31', [{ date: '2026-12-02', helpCard: true }, { date: '2026-12-05', helpCard: true }, { date: '2026-12-06', helpCard: false }]);
+  assert.deepStrictEqual(risk, [{ date: '2026-12-02', types: ['daily', '9q'] }, { date: '2026-12-05', types: ['daily'] }]);
 });
 t('daily record date = previous day, across month/year', () => {
   assert.strictEqual(C.dailyRecordDate(Q, '2026-12-07'), '2026-12-06');
@@ -116,6 +134,8 @@ t('stats: mean/sd/min/max/slope', () => {
 t('backup validation', () => {
   assert.throws(() => C.validateBackup({}));
   assert.ok(C.validateBackup({ format: 'mdd-backup', version: 1, daily: [], assessments: [], reports: [], meta: [] }));
+  assert.ok(C.validateBackup({ format: 'mdd-backup', version: 2, daily: [], assessments: [], reports: [], meta: [] }));
+  assert.throws(() => C.validateBackup({ format: 'mdd-backup', version: 3, daily: [], assessments: [], reports: [], meta: [] }));
   assert.throws(() => C.validateBackup({ format: 'mdd-backup', version: 1, daily: [{ date: 'x', total: 1 }], assessments: [], reports: [], meta: [] }));
 });
 console.log(pass + ' tests passed');

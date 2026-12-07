@@ -132,7 +132,7 @@ body.has-tabs .tabbar { display: flex; }
 .dots span.on { width: 22px; background: var(--ink); }
 
 /* หน้าหลัก */
-.cluster { position: relative; height: 216px; margin-top: 14px; }
+.cluster { position: relative; height: 206px; margin-top: 14px; }
 .cluster .jelly { position: absolute; }
 .due-banner { background: linear-gradient(90deg, #eaffd5, #d4f8e6); }
 .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 12px 0; }
@@ -268,3 +268,16 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .jelly-rm .walker { transition: none; }
 @media (prefers-reduced-motion: reduce) { .walker { transition: none; } }
 @media print { .bubble, .quiz-deco, .title-jelly { display: none !important; } }
+
+/* บันทึกยา */
+.med-form { flex-wrap: wrap; margin: 12px 0 4px; }
+.med-form .field { flex: 1 1 45%; }
+.med-card .med-name { font-weight: 800; font-size: 19px; }
+.med-seg { display: flex; gap: 10px; margin-top: 12px; }
+.med-seg .opt { flex: 1; justify-content: center; min-height: 58px; font-weight: 700; }
+.med-edit { margin-top: 10px; }
+.med-edit summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 44px; display: flex; align-items: center; }
+.med-edit .fields { flex-wrap: wrap; }
+.med-edit .field { flex: 1 1 30%; }
+.btn.sm { min-height: 40px; width: auto; padding: 0 16px; font-size: 14px; margin: 0; display: inline-flex; }
+.med-card .opt { background: #f2f2f5; }

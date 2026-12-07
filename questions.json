@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "sources": {
     "dmh_manual": {
       "title": "คู่มือแบบประเมินคัดกรอง ผู้ที่มีปัญหาพฤติกรรมการฆ่าตัวตาย",
@@ -17,34 +17,79 @@
       "quote": "The PHQ-2 was modified for daily administration by changing the timeframe to “yesterday” and the response options to a 5-point Likert-type scale anchored at “not at all” (1) to “most of the day” (5).",
       "aggregation_quote": "we summarized the daily PHQ-2 using the mean daily value, SD, minimum, maximum, and linear slope.",
       "retrieved": "2026-12-07"
+    },
+    "torous2015": {
+      "citation": "Torous J, Staples P, Shanahan M, Lin C, Peck P, Keshavan M, Onnela JP. Utilizing a Personal Smartphone Custom App to Assess the Patient Health Questionnaire-9 (PHQ-9) Depressive Symptoms in Patients With Major Depressive Disorder. JMIR Ment Health 2015;2(1):e8. doi:10.2196/mental.3889",
+      "url": "https://mental.jmir.org/2015/1/e8",
+      "pmc": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4607379/",
+      "quote": "Subjects were asked to reply to each question based on their experiences during the last day or 24-hour period.",
+      "result_quote": "PHQ-9 estimates collected from the app strongly correlated (r=.84) with traditionally administered PHQ-9 scores, but app-collected scores were 3.02 (SD 2.25) points higher on average.",
+      "retrieved": "2026-12-07"
     }
   },
   "instruments": {
     "daily": {
       "id": "daily",
-      "name": "แบบประเมินรายวัน (PHQ-2 ปรับช่วงเวลาตามงานวิจัย)",
+      "name": "แบบประเมินรายวัน (9Q ปรับช่วงเวลาตามงานวิจัย)",
       "officialStatusNotice": "ฉบับรายวันเป็นการปรับช่วงเวลาตามงานวิจัย ไม่ใช่ฉบับทางการของกรมสุขภาพจิต",
       "recallPeriod": "เมื่อวาน",
       "stem": "เมื่อวาน ท่านมีอาการเหล่านี้หรือไม่",
       "provenance": {
-        "items": "ข้อความคำถามข้อ 1–2 คัดลอกตรงตัวจาก 2Q plus ในคู่มือกรมสุขภาพจิต (หน้า 2)",
+        "items": "ข้อความคำถามข้อ 1–9 คัดลอกตรงตัวจาก 9Q ในคู่มือกรมสุขภาพจิต (หน้า 3); การถามข้อ PHQ-9 รายวันโดยอ้างถึงวันที่ผ่านมา ตาม Torous 2015; ผู้ใช้อนุมัติ",
         "stem": "ดัดแปลงจากคำนำ 2Q plus \"ใน 2 สัปดาห์ที่ผ่านมา รวมถึงวันนี้ ท่านมีอาการเหล่านี้หรือไม่\" โดยเปลี่ยนช่วงเวลาเป็น \"เมื่อวาน\" ตาม Bauer 2018 (\"yesterday\"); ผู้ใช้อนุมัติ",
-        "scale": "สเกล 1–5 และข้อความ 2 ขั้วตาม Bauer 2018; คำแปลไทยของ 2 ขั้วผู้ใช้อนุมัติ (ไม่มีฉบับแปลทางการ); ขั้น 2–4 ต้นฉบับไม่มีข้อความ จึงแสดงเป็นตัวเลขเท่านั้น",
+        "scale": "สเกล 1–5 และข้อความ 2 ขั้วตาม Bauer 2018 (Torous 2015 ไม่ได้ระบุข้อความตัวเลือก); คำแปลไทยของ 2 ขั้วผู้ใช้อนุมัติ (ไม่มีฉบับแปลทางการ); ขั้น 2–4 ต้นฉบับไม่มีข้อความ จึงแสดงเป็นตัวเลขเท่านั้น",
         "sources": [
           "dmh_manual",
+          "torous2015",
           "bauer2018"
         ]
       },
       "items": [
         {
           "id": "d1",
-          "text": "ไม่สบายใจ เซ็ง ทุกข์ใจ เศร้า ท้อแท้ ซึม หงอย",
-          "sourceRef": "2Q plus ข้อ 1"
+          "text": "เบื่อ ไม่สนใจอยากทำอะไร",
+          "sourceRef": "9Q ข้อ 1"
         },
         {
           "id": "d2",
-          "text": "เบื่อ ไม่อยากพูดไม่อยากทำอะไร หรือทำอะไรก็ไม่สนุกเพลิดเพลินเหมือนเดิม",
-          "sourceRef": "2Q plus ข้อ 2"
+          "text": "ไม่สบายใจ ซึมเศร้า ท้อแท้",
+          "sourceRef": "9Q ข้อ 2"
+        },
+        {
+          "id": "d3",
+          "text": "หลับยากหรือหลับๆตื่นๆหรือหลับมากไป",
+          "sourceRef": "9Q ข้อ 3"
+        },
+        {
+          "id": "d4",
+          "text": "เหนื่อยง่ายหรือไม่ค่อยมีแรง",
+          "sourceRef": "9Q ข้อ 4"
+        },
+        {
+          "id": "d5",
+          "text": "เบื่ออาหารหรือกินมากเกินไป",
+          "sourceRef": "9Q ข้อ 5"
+        },
+        {
+          "id": "d6",
+          "text": "รู้สึกไม่ดีกับตัวเองคิดว่าตัวเองล้มเหลวหรือครอบครัวผิดหวัง",
+          "sourceRef": "9Q ข้อ 6"
+        },
+        {
+          "id": "d7",
+          "text": "สมาธิไม่ดี เวลาทำอะไร เช่น ดูโทรทัศน์ ฟังวิทยุ หรือทำงานที่ต้องใช้ความตั้งใจ",
+          "sourceRef": "9Q ข้อ 7"
+        },
+        {
+          "id": "d8",
+          "text": "พูดช้า ทำอะไรช้าลงจนคนอื่นสังเกตเห็นได้หรือกระสับกระส่ายไม่สามารถอยู่นิ่งได้เหมือนที่เคยเป็น",
+          "sourceRef": "9Q ข้อ 8"
+        },
+        {
+          "id": "d9",
+          "text": "คิดทำร้ายตนเอง หรือคิดว่าถ้าตายไปคงจะดี",
+          "sourceRef": "9Q ข้อ 9",
+          "safetyItem": true
         }
       ],
       "options": [
@@ -76,10 +121,14 @@
         5
       ],
       "totalScoreRange": [
-        2,
-        10
+        9,
+        45
       ],
       "interpretation": null,
+      "safety": {
+        "showHelpCardWhen": "d9 > 1",
+        "basis": "ข้อกำหนดความปลอดภัยของผู้ใช้ (ไม่ใช่เกณฑ์จากเอกสารต้นฉบับ): ข้อ 9 ตอบมากกว่า \"ไม่มีเลย\" (1)"
+      },
       "interpretationNote": "งานวิจัยต้นทางไม่มีเกณฑ์แปลผลคะแนนรายวัน จึงแสดงเฉพาะตัวเลข (ค่าเฉลี่ย ต่ำสุด สูงสุด) ไม่มีระดับ",
       "frequency": "วันละ 1 ครั้ง",
       "recordDate": "previous_day",

@@ -44,7 +44,27 @@
       if (valid.indexOf(ans[it.id]) < 0) throw new Error('missing/invalid answer ' + it.id);
       total += ans[it.id];
     });
-    return { total: total };
+    // safety.showHelpCardWhen เช่น "d9 > 1"
+    var m = /^(\w+)\s*>\s*(\d+)$/.exec((ins.safety && ins.safety.showHelpCardWhen) || '');
+    return { total: total, helpCard: !!m && ans[m[1]] > +m[2] };
+  }
+
+  // แถวรายวันที่ตอบครบทุกข้อของแบบปัจจุบัน (ข้อมูลแบบเก่า 2 ข้อไม่ผ่าน → ลบทิ้งตามที่ผู้ใช้เลือก)
+  function isCurrentDaily(Q, r) {
+    return Q.instruments.daily.items.every(function (it) { return typeof r[it.id] === 'number'; });
+  }
+
+  // สรุปการกินยา: นับวันที่ติ๊ก "กินแล้ว"/"ไม่ได้กิน" แยกตามชื่อยา ขนาด จำนวน เวลา (แสดงเฉพาะตัวเลข)
+  function medSummary(dailyRows) {
+    var map = {}, order = [];
+    dailyRows.forEach(function (r) {
+      (r.meds || []).forEach(function (m) {
+        var k = [m.name, m.mg, m.count, m.time].join('|');
+        if (!map[k]) { map[k] = { name: m.name, mg: m.mg, count: m.count, time: m.time, taken: 0, notTaken: 0 }; order.push(k); }
+        if (m.taken) map[k].taken++; else map[k].notTaken++;
+      });
+    });
+    return order.map(function (k) { return map[k]; });
   }
 
   function score9q(Q, ans) {
@@ -123,8 +143,11 @@
   }
 
   // ---------- ข้อมูลช่วงเวลา ----------
-  function riskDays(assessments, from, to) {
+  function riskDays(assessments, from, to, daily) {
     var out = {};
+    (daily || []).forEach(function (r) {
+      if (inRange(r.date, from, to) && r.helpCard) (out[r.date] = out[r.date] || []).push('daily');
+    });
     assessments.forEach(function (a) {
       if (!inRange(a.date, from, to) || !a.helpCard) return;
       (out[a.date] = out[a.date] || []).push(a.type);
@@ -149,7 +172,8 @@
       daily: d, dailyStats: dStats,
       q9: q9, q9Stats: st(q9),
       q8: q8, q8Stats: st(q8),
-      risk: riskDays(assessments, from, to)
+      meds: medSummary(d),
+      risk: riskDays(assessments, from, to, d)
     };
   }
 
@@ -165,6 +189,7 @@
       daysInMonth: daysInMonth(mk),
       daysAnswered: cur.daily.length,
       daily: cur.daily.map(function (x) { return { date: x.date, total: x.total }; }),
+      meds: cur.meds,
       dailyStats: cur.dailyStats,
       q9: cur.q9.map(slim), q8: cur.q8.map(slim),
       risk: cur.risk,
@@ -199,8 +224,9 @@
 
   // ---------- สำรองข้อมูล ----------
   var BACKUP_FORMAT = 'mdd-backup';
+  var BACKUP_VERSION = 2; // 2 = รายวัน 9 ข้อ + บันทึกยา
   function validateBackup(o) {
-    if (!o || o.format !== BACKUP_FORMAT || o.version !== 1) throw new Error('ไฟล์ไม่ใช่ไฟล์สำรองของแอปนี้');
+    if (!o || o.format !== BACKUP_FORMAT || (o.version !== 1 && o.version !== BACKUP_VERSION)) throw new Error('ไฟล์ไม่ใช่ไฟล์สำรองของแอปนี้');
     ['daily', 'assessments', 'reports', 'meta'].forEach(function (k) {
       if (!Array.isArray(o[k])) throw new Error('ไฟล์สำรองไม่ครบ (' + k + ')');
     });
@@ -216,7 +242,7 @@
   return {
     pad: pad, dateKey: dateKey, parseKey: parseKey, addDays: addDays, diffDays: diffDays,
     monthKey: monthKey, addMonths: addMonths, daysInMonth: daysInMonth, monthRange: monthRange,
-    dailyRecordDate: dailyRecordDate, band: band,
+    dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, BACKUP_VERSION: BACKUP_VERSION,
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,
