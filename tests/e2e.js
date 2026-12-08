@@ -102,7 +102,7 @@ async function seed(page, daily, assessments, meta) {
     await page.screenshot({ path: OUT + '/03-quiz-daily.png', fullPage: true });
     await noOverflow(page, 'quiz');
     await page.locator('.opt[data-v="3"]').click(); await wait(page, 60);
-    const nudged = await page.evaluate(() => [...document.querySelectorAll('#quizRoot .jelly, .quiz-deco')].filter(j => /scale\((?!1 1\))/.test(j.querySelector('.j-bounce').getAttribute('transform') || '')).length);
+    const nudged = await page.evaluate(() => [...document.querySelectorAll('#quizRoot .jelly, .quiz-deco')].filter(j => { const d = Jelly.debug(j); return d && (Math.abs(d.s) > 0.001 || Math.abs(d.vs) > 0.01); }).length);
     ok(nudged === 4, 'choosing an answer → all 4 quiz jellies bounce gently (' + nudged + ')');
     await wait(page, 400);
     const w1 = await page.evaluate(() => document.getElementById('qWalker').style.left);
@@ -157,20 +157,29 @@ async function seed(page, daily, assessments, meta) {
     ok((await page.evaluate(() => DB.getMeta('meds')))[0].mg === 50, 'changing a day\'s dose does not change the med list');
 
     // 9Q = 7 → ไม่เปิด 8Q
-    await page.goto(ORIGIN + '/#/quiz/9q'); await wait(page, 400);
+    await page.goto(ORIGIN + '/#/quiz/9q'); await page.waitForSelector('#quizRoot .opt'); await wait(page, 400);
     ok(await page.locator('.opt').count() === 4, '9Q: 4 options');
     await page.screenshot({ path: OUT + '/05-quiz-9q.png', fullPage: true });
-    await answer(page, [3, 3, 1, 0, 0, 0, 0, 0, 0]); await wait(page, 1500);
+    await answer(page, [3, 3, 1, 0, 0, 0, 0, 0, 0]);
+    // นับจำนวนตัวที่ลอยอยู่กลางอากาศพร้อมกันมากที่สุด ระหว่าง 4 วินาทีถัดไป
+    await page.evaluate(() => { window.__maxAir = 0; const end = performance.now() + 4000;
+      (function f() { let c = 0; document.querySelectorAll('#resCluster .jelly').forEach(j => { const d = Jelly.debug(j); if (d && d.y > 0.01) c++; });
+        window.__maxAir = Math.max(window.__maxAir, c); if (performance.now() < end) requestAnimationFrame(f); })(); });
+    await wait(page, 1500);
     ok(page.url().endsWith('#/result'), '9Q total 7 → result (no 8Q)');
     ok((await page.textContent('#view')).includes('มีอาการของโรคซึมเศร้าระดับน้อย'), '9Q 7 → ระดับน้อย');
     ok(!(await page.locator('.help-card').count()), '9Q 7 with item9=0 → no help card');
     ok(!(await page.evaluate(() => Jelly.isCalm())), 'result not calm → jellies play');
-    await wait(page, 200);
-    const airborne = await page.evaluate(() => [...document.querySelectorAll('#resCluster .j-bounce')].filter(g => /translate\(\S+ (\d+)/.test(g.getAttribute('transform') || '') && +(g.getAttribute('transform').match(/translate\(\S+ ([\d.]+)/)[1]) < 105).length);
+    await wait(page, 2600);
+    const airborne = await page.evaluate(() => window.__maxAir);
     ok(airborne === 8, 'result: all 8 jellies jump together (' + airborne + ' airborne)');
     const fps = await page.evaluate(() => new Promise(res => { Jelly.jumpAll(); let n = 0, t0 = performance.now(), worst = 0, prev = t0;
       (function f(t) { n++; worst = Math.max(worst, t - prev); prev = t; if (t - t0 < 1500) requestAnimationFrame(f); else res([n * 1000 / (t - t0), worst]); })(t0); }));
-    ok(fps[0] > 55, 'result page animation fps ' + fps[0].toFixed(1) + ' (worst frame ' + fps[1].toFixed(1) + 'ms)');
+    // เยลลี่เป็น WebGL: ถ้าเครื่องทดสอบไม่มี GPU (วาดด้วย CPU เช่น SwiftShader) ค่า fps ไม่แทนเครื่องจริง จึงข้ามและแสดงค่าไว้
+    const gl = await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl'); const e = g && g.getExtension('WEBGL_debug_renderer_info'); return g ? String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'none'; });
+    const fpsMsg = 'result page animation fps ' + fps[0].toFixed(1) + ' (worst frame ' + fps[1].toFixed(1) + 'ms)';
+    if (/SwiftShader|llvmpipe|software/i.test(gl)) console.log('SKIP ' + fpsMsg + ' — software WebGL (' + gl + '), ต้องวัดบนเครื่องจริง');
+    else ok(fps[0] > 55, fpsMsg);
     await page.screenshot({ path: OUT + '/06-result-9q.png', fullPage: true });
 
     // 9Q = 8 และข้อ 9 = 1 → การ์ดช่วยเหลือทันที + เปิด 8Q อัตโนมัติ
@@ -213,7 +222,7 @@ async function seed(page, daily, assessments, meta) {
 
     // หน้าติดตาม
     await page.goto(ORIGIN + '/#/track'); await wait(page, 800);
-    ok(await page.locator('canvas').count() === 3, 'track: 3 charts (daily/9Q/8Q)');
+    ok(await page.locator('canvas:not(.j-canvas)').count() === 3, 'track: 3 charts (daily/9Q/8Q)');
     for (const r of ['30', '90', 'all', '14']) { await page.locator(`#rangeSeg button[data-v="${r}"]`).click(); await wait(page, 300); }
     ok(await page.locator('#rangeSeg button[aria-pressed="true"]').getAttribute('data-v') === '14', 'track: range buttons work');
     const trk = await page.textContent('#view');
@@ -268,7 +277,7 @@ async function seed(page, daily, assessments, meta) {
     const mt = await page.textContent('#view');
     ok(mt.includes('2 / 31 วัน') && mt.includes('ดีขึ้น') && mt.includes('วันที่มีสัญญาณเสี่ยง'), 'monthly detail content');
     ok(mt.includes('การกินยา') && mt.includes('Sertraline'), 'monthly detail: medication summary');
-    ok(await page.locator('canvas').count() === 3, 'monthly detail: charts');
+    ok(await page.locator('canvas:not(.j-canvas)').count() === 3, 'monthly detail: charts');
     await page.screenshot({ path: OUT + '/13-monthly-detail.png', fullPage: true });
     await noOverflow(page, 'monthly detail');
     await page.goto(ORIGIN + '/#/monthly/2026-10'); await wait(page, 700);
@@ -362,10 +371,10 @@ async function seed(page, daily, assessments, meta) {
     await page.goto(ORIGIN + '/'); await wait(page, 400);
     await seed(page, [], [], { onboarded: true, startDate: '2026-12-01' });
     await page.goto(ORIGIN + '/#/home'); await wait(page, 400);
-    const an = await page.evaluate(() => getComputedStyle(document.querySelector('#homeCluster .j-float')).animationName);
-    ok(an === 'none', 'reduced motion on home: floating off');
+    const fl = await page.evaluate(() => [...document.querySelectorAll('#homeCluster .jelly')].map(j => Jelly.debug(j).floatY));
+    ok(fl.length === 8 && fl.every(v => Math.abs(v) < 1e-6), 'reduced motion on home: floating off');
     await page.evaluate(() => Jelly.jumpAll()); await wait(page, 250);
-    ok(!(await page.evaluate(() => [...document.querySelectorAll('.j-bounce')].some(g => g.getAttribute('transform')))), 'reduced motion: no jump');
+    ok(!(await page.evaluate(() => [...document.querySelectorAll('.jelly')].some(j => { const d = Jelly.debug(j); return d && (d.air || d.y > 0); }))), 'reduced motion: no jump');
     await ctx.close();
   }
 

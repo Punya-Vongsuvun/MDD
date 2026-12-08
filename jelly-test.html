@@ -28,7 +28,7 @@
     overflow-x: hidden;
   }
   .deco { position: fixed; border-radius: 50%; pointer-events: none; opacity: .55; z-index: 0; }
-  main { position: relative; z-index: 1; max-width: 430px; margin: 0 auto; }
+  main { position: relative; z-index: 1; max-width: 430px; margin: 0 auto; overflow-x: clip; }
   .badge {
     display: inline-block; transform: rotate(-4deg);
     background: linear-gradient(90deg, #b9f27c, #3fcf8e);
@@ -45,6 +45,7 @@
 
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 4px; margin-top: 12px; }
   .cell { text-align: center; font-size: 12px; color: var(--muted); }
+  .cell > div:not(.jelly) { position: relative; } /* ชื่ออยู่เหนือ canvas ของเยลลี่ */
   .cell .jelly { width: 100%; height: auto; aspect-ratio: 1; }
 
   .btn {
