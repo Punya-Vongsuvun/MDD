@@ -264,7 +264,7 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .peek .jelly { width: 64px; height: 64px; }
 .q-side { padding-right: 46px; }
 .quiz-deco { position: fixed; z-index: 0; pointer-events: none; } /* อยู่หลังเนื้อหา ไม่บังข้อความ */
-.quiz-deco.corner-right { right: calc(var(--sar) + 8px); bottom: calc(var(--sab) + 8px); width: 68px; height: 68px; }
+.quiz-deco.corner-right { right: calc(var(--sar) - 14px); bottom: calc(var(--sab) - 12px); width: 62px; height: 62px; transform: rotate(-10deg); }
 .quiz-deco.corner-left { left: calc(var(--sal) - 14px); bottom: calc(var(--sab) - 12px); width: 62px; height: 62px; transform: rotate(10deg); }
 .jelly-rm .walker { transition: none; }
 @media (prefers-reduced-motion: reduce) { .walker { transition: none; } }
