@@ -142,6 +142,36 @@
     return 'same';
   }
 
+  // ---------- บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว) ----------
+  // ค่าในแถวรายวัน: row.extra = { S07: 7.5, M03: 2, X01: 1, F03: 'na', ... } — ตัวเลข = คำตอบ, ข้อความ = สถานะ (ไม่ทราบ ฯลฯ), ไม่มี key = ไม่มีข้อมูล
+  // สรุปเป็นตัวเลขเท่านั้น ไม่รวมคะแนนข้ามข้อ ไม่แปลผล
+  function extraSummary(Q, dailyRows) {
+    var ins = Q.instruments.extra;
+    if (!ins) return null;
+    var out = {};
+    ins.items.forEach(function (it) {
+      var vals = [], status = {}, points = [];
+      dailyRows.forEach(function (r) {
+        var v = r.extra ? r.extra[it.id] : undefined;
+        if (typeof v === 'number') { vals.push(v); points.push({ date: r.date, v: v }); }
+        else if (typeof v === 'string') status[v] = (status[v] || 0) + 1;
+      });
+      var o = { id: it.id, kind: it.kind, n: vals.length, status: status };
+      if (it.kind === 'yesno') {
+        o.counts = {};
+        it.options.forEach(function (op) { o.counts[op.value] = vals.filter(function (v) { return v === op.value; }).length; });
+      } else {
+        o.points = points;
+        o.mean = vals.length ? vals.reduce(function (a, b) { return a + b; }, 0) / vals.length : null;
+        o.min = vals.length ? Math.min.apply(null, vals) : null;
+        o.max = vals.length ? Math.max.apply(null, vals) : null;
+      }
+      out[it.id] = o;
+    });
+    return out;
+  }
+  function hasExtra(rows) { return rows.some(function (r) { return r.extra && Object.keys(r.extra).length; }); }
+
   // ---------- ข้อมูลช่วงเวลา ----------
   function riskDays(assessments, from, to, daily) {
     var out = {};
@@ -173,6 +203,7 @@
       q9: q9, q9Stats: st(q9),
       q8: q8, q8Stats: st(q8),
       meds: medSummary(d),
+      extra: hasExtra(d) ? extraSummary(Q, d) : null,
       risk: riskDays(assessments, from, to, d)
     };
   }
@@ -190,6 +221,7 @@
       daysAnswered: cur.daily.length,
       daily: cur.daily.map(function (x) { return { date: x.date, total: x.total }; }),
       meds: cur.meds,
+      extra: cur.extra,
       dailyStats: cur.dailyStats,
       q9: cur.q9.map(slim), q8: cur.q8.map(slim),
       risk: cur.risk,
@@ -242,7 +274,7 @@
   return {
     pad: pad, dateKey: dateKey, parseKey: parseKey, addDays: addDays, diffDays: diffDays,
     monthKey: monthKey, addMonths: addMonths, daysInMonth: daysInMonth, monthRange: monthRange,
-    dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, BACKUP_VERSION: BACKUP_VERSION,
+    dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,
