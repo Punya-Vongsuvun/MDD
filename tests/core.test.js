@@ -138,4 +138,23 @@ t('backup validation', () => {
   assert.throws(() => C.validateBackup({ format: 'mdd-backup', version: 3, daily: [], assessments: [], reports: [], meta: [] }));
   assert.throws(() => C.validateBackup({ format: 'mdd-backup', version: 1, daily: [{ date: 'x', total: 1 }], assessments: [], reports: [], meta: [] }));
 });
+t('extra (Daily Checklist): 8 items, verbatim labels, numbers only, statuses counted separately', () => {
+  const X = Q.instruments.extra;
+  assert.deepStrictEqual(X.items.map(i => i.id), ['S07', 'M03', 'M05', 'M06', 'X01', 'M15', 'F03', 'L05']);
+  assert.strictEqual(X.scales.symptom[4].label, 'มากที่สุดหรือรุนแรงมากตามการรับรู้ของตน');
+  assert.strictEqual(X.scales.impact[0].label, 'ทำได้ตามปกติ ไม่มีผลกระทบ');
+  assert.strictEqual(X.safety, null); // ไม่เพิ่มเงื่อนไขการ์ดช่วยเหลือ
+  const rows = [
+    { date: '2026-12-01', total: 9, extra: { S07: 7.5, M03: 2, X01: 1, F03: 'na' } },
+    { date: '2026-12-02', total: 9, extra: { S07: 5, M03: 'unknown', X01: 0 } },
+    { date: '2026-12-03', total: 9 }];
+  const e = C.extraSummary(Q, rows);
+  assert.strictEqual(e.S07.mean, 6.25); assert.strictEqual(e.S07.min, 5); assert.strictEqual(e.S07.max, 7.5);
+  assert.strictEqual(e.M03.n, 1); assert.strictEqual(e.M03.status.unknown, 1);
+  assert.deepStrictEqual(e.X01.counts, { 0: 1, 1: 1 });
+  assert.strictEqual(e.F03.n, 0); assert.strictEqual(e.F03.mean, null); assert.strictEqual(e.F03.status.na, 1);
+  assert.strictEqual(e.L05.n, 0);
+  assert.strictEqual(C.summarize(Q, rows.slice(2), [], '2026-12-01', '2026-12-31').extra, null);
+  assert.strictEqual(C.summarize(Q, rows, [], '2026-12-01', '2026-12-31').dailyStats.mean, 9); // ไม่รวมกับคะแนนรายวัน
+});
 console.log(pass + ' tests passed');

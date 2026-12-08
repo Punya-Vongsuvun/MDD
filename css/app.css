@@ -282,3 +282,15 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .med-edit .field { flex: 1 1 30%; }
 .btn.sm { min-height: 40px; width: auto; padding: 0 16px; font-size: 14px; margin: 0; display: inline-flex; }
 .med-card .opt { background: #f2f2f5; }
+
+/* บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว) — ทุกข้อในหน้าเดียว */
+.ex-card .ex-q { font-weight: 800; font-size: 18px; line-height: 1.45; margin: 4px 0 12px; }
+.ex-card .opt { background: #f2f2f5; }
+.ex-scale { gap: 8px; padding-bottom: 0; }
+.ex-scale .opt { min-height: 54px; padding: 10px 14px; font-size: 15.5px; border-radius: 18px; }
+.ex-scale .opt .n { flex-basis: 30px; height: 30px; }
+.ex-hours .field input { font-size: 20px; font-weight: 700; }
+.ex-status { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.ex-st { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #dcdce2; background: #fff; color: var(--muted); font-size: 14px; cursor: pointer; }
+.ex-st[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 700; }
+.ex-err { color: #c0392b; margin-top: 8px; }

@@ -52,6 +52,13 @@
   // ---------- ข้อความกำกับ ----------
   function sourceBlock(type) {
     var ins = Q.instruments[type], s = Q.sources;
+    if (type === 'extra') {
+      var dc = s.daily_checklist;
+      return '<div class="source"><b>' + esc(ins.name) + '</b><br>' +
+        'ที่มา: ' + esc(dc.title) + ' (' + esc(dc.version) + ', ' + esc(dc.dated) + ') — ' + esc(dc.provider) + '<br>' +
+        'ช่วงเวลาที่ถาม: ' + esc(ins.recallPeriod) + '</div>' +
+        '<div class="notice">' + esc(ins.officialStatusNotice) + '</div>';
+    }
     if (type === 'daily') {
       return '<div class="source"><b>' + esc(ins.name) + '</b><br>' +
         'คำถาม: 9Q — ' + esc(s.dmh_manual.publisher) + '<br>' +
@@ -211,13 +218,17 @@
 
   // ---------- หน้าตอบคำถาม ----------
   var MED_STEP = { id: '__meds', meds: true };  // ขั้นบันทึกยา ต่อท้ายแบบรายวัน (มีเมื่อตั้งรายการยาไว้)
+  var EXTRA_STEP = { id: '__extra', extra: true };  // บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว) ทุกข้อในหน้าเดียว ต่อจากข้อ 9
   function startSession(type, extra) {
     session = { type: type, idx: 0, answers: {}, helpShown: false, sid: Date.now() + Math.random() };
     if (extra) for (var k in extra) session[k] = extra[k];
   }
   function sessionItems() {
     var ins = Q.instruments[session.type];
-    if (session.type === 'daily') return session.meds && session.meds.length ? ins.items.concat([MED_STEP]) : ins.items;
+    if (session.type === 'daily') {
+      var list = Q.instruments.extra ? ins.items.concat([EXTRA_STEP]) : ins.items.slice();
+      return session.meds && session.meds.length ? list.concat([MED_STEP]) : list;
+    }
     return session.type === '8q' ? C.items8q(Q, session.answers) : ins.items;
   }
   function optionsFor(item) {
@@ -232,12 +243,14 @@
       if (type === '8q') { go('#/home'); return; }   // 8Q เปิดจากผล 9Q เท่านั้น
       startSession(type);
       if (type === 'daily') {
+        session.extra = {};
         var rec = C.dailyRecordDate(Q, today());
         return Promise.all([DB.get('daily', rec), DB.getMeta('meds', [])]).then(function (x) {
           var r = x[0];
           if (r && C.isCurrentDaily(Q, r)) {
             Q.instruments.daily.items.forEach(function (it) { session.answers[it.id] = r[it.id]; });
             session.existing = r;
+            if (r.extra) for (var ek in r.extra) session.extra[ek] = r.extra[ek];
           }
           var src = r && r.meds && r.meds.length ? r.meds : x[1];
           session.meds = src.map(function (m) {
@@ -292,6 +305,7 @@
     walker.style.left = pct + '%';
     if (!fresh) J.nudge(walker.querySelector('.jelly'));
     if (item.meds) { renderMedStep(items.length); window.scrollTo(0, 0); return; }
+    if (item.extra) { renderExtraStep(session.idx + 1, items.length); window.scrollTo(0, 0); return; }
     var stem = ins.stem ? '<p class="muted q-side">' + esc(ins.stem) + '</p>' : '';
     var pre = session.type === '8q' && session.idx === 0 ? '<p class="notice">ผล 9Q มากกว่า 7 จึงต่อด้วยแบบประเมิน 8Q</p>' : '';
     view.querySelector('#qBody').innerHTML =
@@ -350,6 +364,7 @@
       var row = { date: rec, total: r.total, helpCard: r.helpCard, answeredOn: t,
                   createdAt: s.existing ? s.existing.createdAt : now, updatedAt: now };
       Q.instruments.daily.items.forEach(function (it) { row[it.id] = s.answers[it.id]; });
+      if (s.extra && Object.keys(s.extra).length) row.extra = s.extra;
       if (s.meds && s.meds.length) row.meds = s.meds.map(function (m) { return { id: m.id, name: m.name, mg: m.mg, count: m.count, time: m.time, taken: !!m.taken }; });
       p = DB.put('daily', row).then(function () { lastResult = { daily: row }; return '#/result'; });
     } else if (s.type === '9q') {
@@ -390,7 +405,9 @@
       h += '<span class="badge">บันทึกแล้ว</span><h1>แบบประเมินรายวัน</h1><p class="muted">ข้อมูลของ ' + esc(thaiDate(r.daily.date)) + '</p>' +
         '<section class="card"><div class="row"><span>คะแนนรวม</span><span class="big-num">' + r.daily.total + '<small> / ' + Q.instruments.daily.totalScoreRange[1] + '</small></span></div>' +
         '<p class="muted small">' + esc(Q.instruments.daily.interpretationNote) + '</p></section>' +
-        (r.daily.meds ? '<section class="card"><h3>บันทึกยา</h3>' + medDayRows(r.daily.meds) + '</section>' : '') + sourceBlock('daily');
+        (r.daily.extra ? '<section class="card"><h3>' + esc(Q.instruments.extra.name) + '</h3>' + extraDayRows(r.daily.extra) + '</section>' : '') +
+        (r.daily.meds ? '<section class="card"><h3>บันทึกยา</h3>' + medDayRows(r.daily.meds) + '</section>' : '') + sourceBlock('daily') +
+        (r.daily.extra ? sourceBlock('extra') : '');
       help = help || r.daily.helpCard;
     }
     [['q9', '9q'], ['q8', '8q']].forEach(function (p) {
@@ -476,6 +493,138 @@
     refresh();
   }
 
+  // ---------- บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว จากไฟล์ Daily Checklist ของผู้ใช้) ----------
+  function hoursText(h) {
+    var hh = Math.floor(h), mm = Math.round((h - hh) * 60);
+    if (mm === 60) { hh++; mm = 0; }
+    return hh + ' ชม.' + (mm ? ' ' + mm + ' นาที' : '');
+  }
+  function extraValueText(it, v) {
+    var X = Q.instruments.extra;
+    if (v === undefined || v === null) return 'ไม่มีข้อมูล';
+    if (typeof v === 'string') return X.statusOptions[v] || v;
+    if (it.kind === 'hours') return hoursText(v);
+    if (it.kind === 'yesno') return it.options.filter(function (o) { return o.value === v; })[0].label;
+    var sc = X.scales[it.kind].filter(function (o) { return o.score === v; })[0];
+    return v + ' — ' + sc.label;
+  }
+  function extraDayRows(ex) {
+    return '<table class="t">' + Q.instruments.extra.items.map(function (it) {
+      return '<tr><td>' + esc(it.short) + '</td><td>' + esc(extraValueText(it, ex[it.id])) + '</td></tr>';
+    }).join('') + '</table>';
+  }
+  function renderExtraStep(n, total) {
+    var X = Q.instruments.extra, rec = C.dailyRecordDate(Q, today()), ex = session.extra;
+    var last = n === total;
+    var body = view.querySelector('#qBody');
+    body.innerHTML = '<p class="qcount q-side">' + esc(X.name) + ' · ข้อ ' + n + ' / ' + total + '</p>' +
+      '<div class="qtext q-side">บันทึกเพิ่มเติม</div><p class="muted q-side">ข้อมูลของ ' + esc(thaiDate(rec)) + ' · ตอบเฉพาะข้อที่ต้องการ ข้อที่ไม่ตอบจะเป็น "ไม่มีข้อมูล" (กดซ้ำเพื่อยกเลิกที่เลือก)</p>' +
+      X.items.map(function (it) {
+        var v = ex[it.id], h = '';
+        if (it.kind === 'hours') {
+          var hh = typeof v === 'number' ? Math.floor(v) : '', mm = typeof v === 'number' ? Math.round((v - Math.floor(v)) * 60) : '';
+          h = '<div class="fields ex-hours"><div class="field"><label>ชั่วโมง</label><input type="number" inputmode="numeric" min="0" max="24" step="1" data-k="h" value="' + hh + '"></div>' +
+            '<div class="field"><label>นาที</label><input type="number" inputmode="numeric" min="0" max="59" step="1" data-k="m" value="' + mm + '"></div></div>';
+        } else if (it.kind === 'yesno') {
+          h = '<div class="med-seg">' + it.options.map(function (o) {
+            return '<button class="opt ex-opt" data-v="' + o.value + '" aria-pressed="' + (v === o.value) + '">' + esc(o.label) + '</button>';
+          }).join('') + '</div>';
+        } else {
+          h = '<div class="opts ex-scale">' + X.scales[it.kind].map(function (o) {
+            return '<button class="opt ex-opt" data-v="' + o.score + '" aria-pressed="' + (v === o.score) + '"><span class="n">' + o.score + '</span><span>' + esc(o.label) + '</span></button>';
+          }).join('') + '</div>';
+        }
+        return '<div class="card ex-card" data-id="' + esc(it.id) + '"><div class="muted small">' + esc(it.id) + (it.context ? ' · ' + esc(it.context) : '') + '</div>' +
+          '<div class="ex-q">' + esc(it.text) + '</div>' + h +
+          '<div class="ex-status">' + it.status.map(function (st) {
+            return '<button class="ex-st" data-s="' + st + '" aria-pressed="' + (v === st) + '">' + esc(X.statusOptions[st]) + '</button>';
+          }).join('') + '</div><p class="muted small ex-err" hidden></p></div>';
+      }).join('') +
+      '<button class="btn" id="exNext">' + (last ? 'บันทึก' : 'ถัดไป') + '</button>' +
+      sourceBlock('extra') + disclaimer() + '<div class="quiz-pad"></div>';
+    var btn = body.querySelector('#exNext');
+    function refresh(card) {
+      var id = card.getAttribute('data-id'), v = ex[id];
+      card.querySelectorAll('.ex-opt').forEach(function (b) { b.setAttribute('aria-pressed', String(v === +b.getAttribute('data-v'))); });
+      card.querySelectorAll('.ex-st').forEach(function (b) { b.setAttribute('aria-pressed', String(v === b.getAttribute('data-s'))); });
+    }
+    function set(card, v) {
+      var id = card.getAttribute('data-id');
+      if (v === undefined || ex[id] === v) delete ex[id]; else ex[id] = v;
+      refresh(card);
+      quizJellies().forEach(function (el) { J.nudge(el); });
+    }
+    function checkAll() {
+      var bad = body.querySelectorAll('.ex-err:not([hidden])').length;
+      btn.disabled = bad > 0;
+    }
+    body.querySelectorAll('.ex-card').forEach(function (card) {
+      card.querySelectorAll('.ex-opt').forEach(function (b) { b.addEventListener('click', function () { set(card, +b.getAttribute('data-v')); }); });
+      card.querySelectorAll('.ex-st').forEach(function (b) {
+        b.addEventListener('click', function () {
+          set(card, b.getAttribute('data-s'));
+          card.querySelectorAll('input').forEach(function (i) { if (typeof ex[card.getAttribute('data-id')] === 'string') i.value = ''; });
+          card.querySelector('.ex-err').hidden = true; checkAll();
+        });
+      });
+      var ins = card.querySelectorAll('input');
+      if (ins.length) {
+        var onIn = function () {
+          var id = card.getAttribute('data-id'), err = card.querySelector('.ex-err');
+          var hv = ins[0].value.trim(), mv = ins[1].value.trim();
+          err.hidden = true;
+          if (hv === '' && mv === '') { if (typeof ex[id] === 'number') delete ex[id]; refresh(card); checkAll(); return; }
+          var h = hv === '' ? 0 : +hv, m = mv === '' ? 0 : +mv;
+          if (!(h >= 0 && h <= 24 && m >= 0 && m < 60 && Math.floor(h) === h && Math.floor(m) === m) || h * 60 + m > 24 * 60) {
+            err.textContent = 'กรอกชั่วโมง 0–24 และนาที 0–59'; err.hidden = false; checkAll(); return;
+          }
+          ex[id] = Math.round((h + m / 60) * 100) / 100;
+          refresh(card); checkAll();
+        };
+        ins.forEach(function (i) { i.addEventListener('input', onIn); });
+      }
+    });
+    btn.addEventListener('click', function () {
+      if (btn.disabled) return;
+      if (last) finishQuiz(); else { session.idx++; renderQuiz(); }
+    });
+  }
+  // สรุปบันทึกเพิ่มเติม (ตัวเลขเท่านั้น ไม่แปลผล) + กราฟ
+  function extraCards(sum, range, prefix) {
+    if (!sum) return { html: '', sets: [] };
+    var X = Q.instruments.extra, sets = [];
+    var byId = {}; X.items.forEach(function (it) { byId[it.id] = it; });
+    var html = X.charts.map(function (c) {
+      var has = c.items.some(function (id) { return sum[id] && sum[id].n; });
+      var id = prefix + c.id;
+      if (has) sets.push({ id: id, chart: c });
+      return '<section class="card"><h3>' + esc(c.title) + '</h3><p class="muted small">' + esc(X.name) + '</p>' +
+        (has ? '<div class="chart-box"><canvas id="' + id + '"></canvas></div>' : '<p class="muted" style="margin-top:8px">ยังไม่มีข้อมูลในช่วงนี้</p>') + '</section>';
+    }).join('');
+    var num = X.items.filter(function (it) { return it.kind !== 'yesno'; });
+    var yn = X.items.filter(function (it) { return it.kind === 'yesno'; });
+    var stCount = function (o) { var t = 0; for (var k in o.status) t += o.status[k]; return t; };
+    html += '<section class="card"><h3>' + esc(X.name) + '</h3><p class="muted small">ตัวเลขเท่านั้น ไม่รวมคะแนนข้ามข้อ และไม่มีเกณฑ์แปลผล · "อื่นๆ" = ไม่ทราบ/ไม่สะดวกตอบ/ไม่เกี่ยวข้อง/ประเมินไม่ได้</p>' +
+      '<table class="t"><tr><th>ข้อ</th><th class="num">วัน</th><th class="num">เฉลี่ย</th><th class="num">ต่ำสุด</th><th class="num">สูงสุด</th><th class="num">อื่นๆ</th></tr>' +
+      num.map(function (it) {
+        var o = sum[it.id];
+        return '<tr><td>' + esc(it.short) + (it.kind === 'hours' ? ' (ชม.)' : ' (0–4)') + '</td><td class="num">' + o.n + '</td><td class="num">' + fmt(o.mean) + '</td><td class="num">' + fmt(o.min) + '</td><td class="num">' + fmt(o.max) + '</td><td class="num">' + stCount(o) + '</td></tr>';
+      }).join('') + '</table>' +
+      '<table class="t" style="margin-top:14px"><tr><th>ข้อ</th><th class="num">' + 'มี/ดื่ม' + '</th><th class="num">ไม่มี/ไม่ดื่ม</th><th class="num">อื่นๆ</th></tr>' +
+      yn.map(function (it) {
+        var o = sum[it.id];
+        return '<tr><td>' + esc(it.short) + '</td><td class="num">' + o.counts[1] + ' วัน</td><td class="num">' + o.counts[0] + ' วัน</td><td class="num">' + stCount(o) + '</td></tr>';
+      }).join('') + '</table></section>';
+    return { html: html, sets: sets, sum: sum, byId: byId, range: range };
+  }
+  function drawExtra(ec, opts) {
+    (ec.sets || []).forEach(function (s) {
+      var cv = view.querySelector('#' + s.id); if (!cv) return;
+      var series = s.chart.items.map(function (id) { return { label: ec.byId[id].short, points: ec.sum[id].points }; });
+      charts.push(CH.multi(cv, series, ec.range, s.chart.y, s.chart.unit, opts));
+    });
+  }
+
   // ---------- หน้าติดตาม ----------
   var trackRange = '14';
   function legend(type) {
@@ -508,6 +657,7 @@
       } else from = C.addDays(t, -(+trackRange) + 1);
       var range = [from, t];
       var S = C.summarize(Q, daily, as, from, t);
+      var ecT = extraCards(S.extra, range, 'cX');
       var sets = [
         { type: 'daily', id: 'cD', points: S.daily, range: range },
         { type: '9q', id: 'c9', points: S.q9, range: range },
@@ -519,8 +669,9 @@
           return '<button data-v="' + o[0] + '" aria-pressed="' + (trackRange === o[0]) + '">' + o[1] + '</button>';
         }).join('') + '</div>' +
         '<p class="muted small" style="margin-top:8px;text-align:center">' + esc(thaiDate(from)) + ' – ' + esc(thaiDate(t)) + '</p>' +
-        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(S.meds) + disclaimer();
+        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(S.meds) + ecT.html + disclaimer();
       drawCharts(sets);
+      drawExtra(ecT);
       view.querySelector('#rangeSeg').addEventListener('click', function (e) {
         var b = e.target.closest('button'); if (!b) return;
         trackRange = b.getAttribute('data-v'); render();
@@ -572,6 +723,7 @@
     return DB.get('reports', mk).then(function (r) {
       if (!r) { go('#/monthly'); return; }
       var range = C.monthRange(mk), ds = r.dailyStats;
+      var ecM = extraCards(r.extra, range, 'mX');
       var sets = [
         { type: 'daily', id: 'mD', points: r.daily, range: range },
         { type: '9q', id: 'm9', points: r.q9, range: range },
@@ -590,10 +742,11 @@
         '<div class="kv"><span class="k">ค่าเฉลี่ยรายวัน</span><span class="v">' + cmpText(r.compare.dailyMean) + '</span></div>' +
         '<div class="kv"><span class="k">9Q ครั้งล่าสุดของเดือน</span><span class="v">' + cmpText(r.compare.q9Last) + '</span></div></section>' +
         '<section class="card"><h3>วันที่มีสัญญาณเสี่ยง</h3>' + riskList(r.risk) + '</section>' +
-        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(r.meds || []) +
-        sourceBlock('daily') + sourceBlock('9q') + sourceBlock('8q') + disclaimer() +
+        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(r.meds || []) + ecM.html +
+        sourceBlock('daily') + (ecM.html ? sourceBlock('extra') : '') + sourceBlock('9q') + sourceBlock('8q') + disclaimer() +
         '<button class="btn no-print" id="pdf">บันทึกเป็น PDF</button>';
       drawCharts(sets, { animation: false });
+      drawExtra(ecM, { animation: false });
       view.querySelector('#pdf').addEventListener('click', printView);
     });
   }
@@ -628,6 +781,7 @@
       charts.forEach(function (c) { c.destroy(); }); charts = [];
       var S = C.summarize(Q, r[0], r[1], docRange[0], docRange[1]);
       var range = [docRange[0], docRange[1]], I = Q.instruments;
+      var ecD = extraCards(S.extra, range, 'dX');
       var sets = [
         { type: 'daily', id: 'dD', points: S.daily, range: range },
         { type: '9q', id: 'd9', points: S.q9, range: range },
@@ -644,13 +798,14 @@
         '<h3 style="margin-top:14px">แนวโน้ม (ความชันเชิงเส้น)</h3>' +
         kv('รายวัน', trendText(S.dailyStats), '') + kv('9Q', trendText(S.q9Stats), '') + kv('8Q', trendText(S.q8Stats), '') + '</section>' +
         '<section class="card"><h3>วันที่มีสัญญาณเสี่ยง</h3>' + riskList(S.risk) + '</section>' +
-        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(S.meds) +
+        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(S.meds) + ecD.html +
         '<section class="card"><h3>ตารางคะแนน</h3>' + (rows.length ? '<table class="t"><tr><th>วันที่</th><th>แบบ</th><th class="num">คะแนน</th><th>ระดับ</th></tr>' + rows.map(function (x) {
           return '<tr><td>' + esc(thaiShort(x.date)) + '</td><td>' + x.type + '</td><td class="num">' + x.total + '/' + x.max + '</td><td>' + esc(x.label) + '</td></tr>';
         }).join('') + '</table>' : '<p class="muted">ไม่มีข้อมูลในช่วงนี้</p>') + '</section>' +
-        sourceBlock('daily') + sourceBlock('9q') + sourceBlock('8q') + disclaimer() +
+        sourceBlock('daily') + (ecD.html ? sourceBlock('extra') : '') + sourceBlock('9q') + sourceBlock('8q') + disclaimer() +
         '<button class="btn no-print" id="pdf">บันทึกเป็น PDF</button>';
       drawCharts(sets, { animation: false });
+      drawExtra(ecD, { animation: false });
       out.querySelector('#pdf').addEventListener('click', printView);
     });
   }
