@@ -82,6 +82,9 @@ async function flow(browser) {
   ok(n === 'MDD-week-2026-12-21.pdf' && ['ติดตามรายสัปดาห์', 'คะแนนรายข้อ', 'ระดับน้อย', 'โน้ตแชร์'].every(k => x.includes(k)) && !x.includes('โน้ตส่วนตัว'), 'week PDF');
   await mode(2, '#rangeSeg'); await page.locator('#rangeSeg button[data-v="90"]').click(); await wait(page, 600); [n, x] = await save('p-range');
   ok(n === 'MDD-track-2026-09-25_2026-12-23.pdf' && ['ตารางคะแนนทั้งหมด', '25 ต.ค. 69', '23 ธ.ค. 69', 'กังวล'].every(k => x.includes(k)) && !x.includes('โน้ตส่วนตัว'), 'range PDF: all daily scores as text');
+  const want = await page.evaluate(async () => { const o = []; for (const r of await DB.all('daily')) o.push([new Date(r.date + 'T00:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }), ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => r['d' + k]), r.total].join(' ')); return o; });
+  const flat = x.replace(/[ \t]+/g, ' ');
+  ok(want.length === 60 && want.every(w => flat.includes(w)) && x.includes('9. คิดทำร้ายตนเอง'), 'range PDF: items 1–9 + total of all 60 days match the data');
   await page.locator('#rangeSeg button[data-v="custom"]').click(); await page.locator('#tGo').waitFor(); await page.locator('#pdf').waitFor(); [n, x] = await save('p-custom');
   ok(!x.includes('ตั้งแต่') && x.includes('10 ธันวาคม 2569'), 'custom range PDF: date form left out');
   await page.goto(ORIGIN + '/#/track'); await mode(0, '#stDate'); await page.fill('#stDate', '2026-10-01'); await wait(page, 500);

@@ -971,12 +971,27 @@
   function dateInput(id, val, max) { return '<input type="date" id="' + id + '" value="' + val + '" max="' + max + '" aria-label="เลือกวันที่">'; }
   function hasData(S) { return S.daily.length + S.q9.length + S.q8.length > 0; }
   function usedSources(S) { return ['daily'].concat(S.extra ? ['extra'] : [], S.q9.length ? ['9q'] : [], S.q8.length ? ['8q'] : []); }
+  // ตารางคะแนนรายข้อของแต่ละวัน (เฉพาะ PDF แบบช่วงเวลา): คำถามข้อ 1–9 ครั้งเดียวด้านบน แล้ว 1 แถวต่อวัน
+  function itemTables(daily) {
+    var items = Q.instruments.daily.items;
+    var head = '<tr><th>วันที่</th>' + items.map(function (_, i) { return '<th class="num">' + (i + 1) + '</th>'; }).join('') + '<th class="num">รวม</th></tr>';
+    return chunks(daily, 40).map(function (part, k) {
+      return (k ? '' : '<p class="muted small">คะแนน 1–5 ต่อข้อ</p><div class="cols2 items-key">' + chunks(items, 5).map(function (l, c) {
+        return '<div>' + l.map(function (it, i) { return '<div>' + (c * 5 + i + 1) + '. ' + esc(it.text) + '</div>'; }).join('') + '</div>';
+      }).join('') + '</div>') +
+        '<div class="cols2">' + chunks(part, Math.max(5, Math.ceil(part.length / 2))).map(function (col) {
+          return '<table class="t items">' + head + col.map(function (d) {
+            return '<tr><td class="nw">' + esc(thaiShort(d.date)) + (d.backfill ? '*' : '') + '</td>' + items.map(function (it) { return '<td class="num">' + esc(d[it.id]) + '</td>'; }).join('') + '<td class="num"><b>' + esc(d.total) + '</b></td></tr>';
+          }).join('') + '</table>';
+        }).join('') + '</div>' + (part.some(function (d) { return d.backfill; }) ? '<p class="muted small">* รายวันกรอกย้อนหลัง</p>' : '');
+    });
+  }
   // ปุ่ม PDF ของหน้าติดตาม: ใช้การ์ดชุดเดียวกับบนจอ จัดลง A4 พร้อมที่มา; โน้ตที่ไม่ได้ติ๊ก "ให้หมอเห็น" ไม่ออกใน PDF
   function pdfButton(notes) {
     return '<button class="btn" id="pdf">บันทึกเป็น PDF</button>' +
       (notes.some(function (x) { return !x.share; }) ? '<p class="muted small" style="margin-top:8px;text-align:center">โน้ตที่ไม่ได้ติ๊ก "ให้หมอเห็น" จะไม่อยู่ใน PDF</p>' : '');
   }
-  // o: { title, period, file, sets, notes, sources: [ชนิด], tables: [html] }
+  // o: { title, period, file, sets, notes, sources: [ชนิด], tables: [html], items: [html] }
   function bindTrackPdf(o) {
     var btn = view.querySelector('#pdf'); if (!btn) return;
     btn.addEventListener('click', function () {
@@ -996,6 +1011,7 @@
         pair = null; k.classList.add('full'); row().appendChild(k);
       });
       (o.tables || []).forEach(function (h, i) { full('<section class="card full"><h3>ตารางคะแนนทั้งหมด' + (i ? ' (ต่อ)' : '') + '</h3>' + h + '</section>'); });
+      (o.items || []).forEach(function (h, i) { full('<section class="card full"><h3>คะแนนรายข้อ แบบรายวัน' + (i ? ' (ต่อ)' : '') + '</h3>' + h + '</section>'); });
       chunks(o.notes.filter(function (x) { return x.share; }), 8).forEach(function (l) { full(noteCard(l).replace('note-card', 'full')); });
       full('<section class="card full"><h3>แหล่งที่มา</h3><div class="srcs">' + o.sources.map(function (t) { return '<div>' + sourceBlock(t) + '</div>'; }).join('') + '</div></section><div class="full">' + disclaimer() + '</div>');
       savePdf(o.file, o.sets.map(function (s) {
@@ -1104,7 +1120,7 @@
       drawCharts(sets);
       drawExtra(ecT);
       bindMode();
-      bindTrackPdf({ title: 'ติดตามช่วงเวลา', period: thaiDate(from) + ' – ' + thaiDate(to), file: 'MDD-track-' + from + '_' + to + '.pdf', sets: sets.concat(ecT.sets), notes: S.notes, sources: usedSources(S), tables: scoreTables(S) });
+      bindTrackPdf({ title: 'ติดตามช่วงเวลา', period: thaiDate(from) + ' – ' + thaiDate(to), file: 'MDD-track-' + from + '_' + to + '.pdf', sets: sets.concat(ecT.sets), notes: S.notes, sources: usedSources(S), tables: scoreTables(S), items: itemTables(S.daily) });
       onSeg('rangeSeg', function (k) { trackRange = k; render(); });
       var go1 = view.querySelector('#tGo');
       if (go1) go1.addEventListener('click', function () {
