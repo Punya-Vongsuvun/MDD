@@ -92,6 +92,7 @@
     ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
     ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
   }
+  var textOut = null;   // เก็บข้อความที่วาดในหน้า เพื่อทำชั้นข้อความที่มองไม่เห็น (ค้นหา/คัดลอก/ให้โปรแกรมอื่นอ่านได้)
   function drawText(ctx, node, cs, ox, oy, lo, hi) {
     var s = node.nodeValue; if (!s.trim()) return;
     var rg = document.createRange(), lines = [], cur = null;
@@ -110,7 +111,12 @@
       var base = a ? l.h * a / (a + d) : l.h * 0.8;
       var right = cs.textAlign === 'right' && l.right;    // ตัวเลขชิดขวาให้ตรงแนวกัน
       ctx.textAlign = right ? 'right' : 'left';
-      ctx.fillText(l.t.replace(/\s+/g, ' ').replace(/ $/, ''), (right ? l.right : l.left) - ox, l.top - oy + base);
+      var t = l.t.replace(/\s+/g, ' ').replace(/ $/, ''), y = l.top - oy + base;
+      ctx.fillText(t, (right ? l.right : l.left) - ox, y);
+      if (textOut && t.trim() && y > lo && y <= hi) {
+        var w = ctx.measureText(t).width;
+        textOut.push({ t: t, x: (right ? l.right - w : l.left) - ox, y: y - lo, w: w, size: parseFloat(cs.fontSize) });
+      }
     });
   }
   function drawEl(ctx, el, ox, oy, lo, hi) {
@@ -131,21 +137,48 @@
     });
   }
 
+  // ชั้นข้อความที่มองไม่เห็น (Tr 3) ซ้อนบนภาพ: รหัสตัวอักษร = UTF-16 แปลกลับด้วย ToUnicode จึงไม่ต้องฝังฟอนต์
+  function hex4(n) { return ('000' + n.toString(16).toUpperCase()).slice(-4); }
+  function textOps(list) {
+    var k = (PT_W - 2 * PT_M) / W;
+    return list.map(function (l) {
+      var h = ''; for (var i = 0; i < l.t.length; i++) h += hex4(l.t.charCodeAt(i));
+      var fs = l.size * k, tz = 100 * l.w * k / (l.t.length * fs * 0.5);   // DW 500 → ปรับความกว้างให้ตรงกับภาพ
+      return 'BT 3 Tr /F ' + fs.toFixed(2) + ' Tf ' + tz.toFixed(1) + ' Tz 1 0 0 1 ' + (PT_M + l.x * k).toFixed(2) + ' ' + (PT_H - PT_M - l.y * k).toFixed(2) + ' Tm <' + h + '> Tj ET';
+    }).join('\n');
+  }
+  function toUnicode(images) {
+    var hi = {};
+    images.forEach(function (im) { im.text.forEach(function (l) { for (var i = 0; i < l.t.length; i++) hi[l.t.charCodeAt(i) >> 8] = 1; }); });
+    var r = Object.keys(hi).map(function (b) { b = +b * 256; return '<' + hex4(b) + '> <' + hex4(b + 255) + '> <' + hex4(b) + '>'; }), out = '';
+    for (var i = 0; i < r.length; i += 100) { var p = r.slice(i, i + 100); out += p.length + ' beginbfrange\n' + p.join('\n') + '\nendbfrange\n'; }
+    return '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n' +
+      '1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n' + out + 'endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend';
+  }
+
   // รวมภาพ JPEG หน้าละภาพเป็นไฟล์ PDF
-  function buildPdf(images) { // [{bin, w, h}]
+  function buildPdf(images) { // [{bin, w, h, text}] — text มีเฉพาะเมื่อขอชั้นข้อความ
     var parts = [], pos = 0, offs = [];
     var put = function (s) { parts.push(s); pos += s.length; };
     var obj = function (n, s) { offs[n] = pos; put(n + ' 0 obj\n' + s + '\nendobj\n'); };
     put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
     obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
     obj(2, '<< /Type /Pages /Count ' + images.length + ' /Kids [' + images.map(function (_, i) { return (3 + i * 3) + ' 0 R'; }).join(' ') + '] >>');
+    var F = images[0].text ? 3 + images.length * 3 : 0;   // หมายเลขออบเจ็กต์ฟอนต์
     images.forEach(function (im, i) {
       var n = 3 + i * 3, w = PT_W - 2 * PT_M, h = w * im.h / im.w;
-      var c = 'q ' + w.toFixed(2) + ' 0 0 ' + h.toFixed(2) + ' ' + PT_M + ' ' + (PT_H - PT_M - h).toFixed(2) + ' cm /I Do Q';
-      obj(n, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PT_W + ' ' + PT_H + '] /Resources << /XObject << /I ' + (n + 2) + ' 0 R >> >> /Contents ' + (n + 1) + ' 0 R >>');
+      var c = 'q ' + w.toFixed(2) + ' 0 0 ' + h.toFixed(2) + ' ' + PT_M + ' ' + (PT_H - PT_M - h).toFixed(2) + ' cm /I Do Q' + (F ? '\n' + textOps(im.text) : '');
+      obj(n, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PT_W + ' ' + PT_H + '] /Resources << /XObject << /I ' + (n + 2) + ' 0 R >>' + (F ? ' /Font << /F ' + F + ' 0 R >>' : '') + ' >> /Contents ' + (n + 1) + ' 0 R >>');
       obj(n + 1, '<< /Length ' + c.length + ' >>\nstream\n' + c + '\nendstream');
       obj(n + 2, '<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.bin.length + ' >>\nstream\n' + im.bin + '\nendstream');
     });
+    if (F) {
+      var cm = toUnicode(images);
+      obj(F, '<< /Type /Font /Subtype /Type0 /BaseFont /MDDText /Encoding /Identity-H /DescendantFonts [' + (F + 1) + ' 0 R] /ToUnicode ' + (F + 3) + ' 0 R >>');
+      obj(F + 1, '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /MDDText /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ' + (F + 2) + ' 0 R /DW 500 >>');
+      obj(F + 2, '<< /Type /FontDescriptor /FontName /MDDText /Flags 4 /FontBBox [0 -300 1000 1000] /ItalicAngle 0 /Ascent 900 /Descent -300 /CapHeight 700 /StemV 80 >>');
+      obj(F + 3, '<< /Length ' + cm.length + ' >>\nstream\n' + cm + '\nendstream');
+    }
     var xref = pos, total = offs.length;
     put('xref\n0 ' + total + '\n0000000000 65535 f \n');
     for (var k = 1; k < total; k++) put(('0000000000' + offs[k]).slice(-10) + ' 00000 n \n');
@@ -156,7 +189,8 @@
   }
 
   // sets: [{id, draw(canvas, opts)}] — วาดกราฟใหม่ตามขนาดในหน้า A4 (ไม่ใช้ภาพจากจอ)
-  function make(root, name, sets) {
+  // withText: ใส่ชั้นข้อความที่มองไม่เห็น
+  function make(root, name, sets, withText) {
     var box = cloneForA4(root), made = [];
     try {
       var pages = layout(box), cv = document.createElement('canvas'), ctx = cv.getContext('2d');
@@ -173,12 +207,13 @@
         cv.height = Math.ceil((pg.to - pg.from) * SCALE);   // ตั้งขนาดใหม่ = ล้างภาพเดิม
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
         ctx.setTransform(SCALE, 0, 0, SCALE, 0, -pg.from * SCALE);
+        textOut = withText ? [] : null;
         drawEl(ctx, pg.el, b.left, b.top, pg.from, pg.to);
-        return { bin: atob(cv.toDataURL('image/jpeg', 0.9).split(',')[1]), w: cv.width, h: cv.height };
+        return { bin: atob(cv.toDataURL('image/jpeg', 0.9).split(',')[1]), w: cv.width, h: cv.height, text: textOut };
       });
       cv.width = cv.height = 0; // คืนหน่วยความจำ (Safari)
       return new File([buildPdf(images)], name, { type: 'application/pdf' });
-    } finally { made.forEach(function (c) { c.destroy(); }); box.remove(); }
+    } finally { textOut = null; made.forEach(function (c) { c.destroy(); }); box.remove(); }
   }
 
   global.MddPdf = { make: make };
