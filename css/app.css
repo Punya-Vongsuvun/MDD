@@ -294,3 +294,23 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .ex-st { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #dcdce2; background: #fff; color: var(--muted); font-size: 14px; cursor: pointer; }
 .ex-st[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 700; }
 .ex-err { color: #c0392b; margin-top: 8px; }
+
+/* ติดตามรายวัน/รายสัปดาห์ */
+.stepper { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.stepper .back-btn { font-size: 22px; }
+.stepper .back-btn[disabled] { opacity: .35; }
+.stepper .st-mid { flex: 1; min-width: 0; text-align: center; }
+.stepper input { display: block; margin: 6px auto 0; min-height: 44px; max-width: 100%; border-radius: 14px; border: 1px solid #dcdce2; background: #fff; padding: 6px 12px; font-size: 16px; }
+table.week { table-layout: fixed; }
+table.week th:not(:first-child), table.week td:not(:first-child) { width: 27px; padding-left: 0; padding-right: 2px; }
+table.week td { font-size: 13px; }
+table.week .sum td { font-weight: 800; }
+
+/* เปรียบเทียบรอบพบหมอ */
+.pick { display: flex; align-items: center; gap: 14px; min-height: 60px; cursor: pointer; }
+.pick + .pick { border-top: 1px solid var(--line); }
+.pick input { width: 24px; height: 24px; flex: 0 0 24px; accent-color: var(--ink); }
+.cmp-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.cmp td, table.cmp th { min-width: 112px; }
+table.cmp td:first-child, table.cmp th:first-child { position: sticky; left: 0; background: var(--card); min-width: 104px; max-width: 120px; }
+table.cmp .grp td { font-weight: 800; padding-top: 18px; }

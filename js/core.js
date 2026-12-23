@@ -249,9 +249,33 @@
       .sort(function (a, b) { return a.at < b.at ? -1 : 1; }).pop();
     var m = /(\d+)/.exec(Q.instruments['9q'].frequency); // "ทุก 14 วัน"
     var every = +m[1];
-    if (!last) return { last: null, due: true, remaining: 0, every: every };
+    if (!last) return { last: null, due: true, remaining: 0, every: every, dueDate: null };
     var remaining = every - diffDays(last.date, todayKey);
-    return { last: last, due: remaining <= 0, remaining: Math.max(0, remaining), every: every };
+    return { last: last, due: remaining <= 0, remaining: Math.max(0, remaining), every: every, dueDate: addDays(last.date, every) };
+  }
+
+  // วันจันทร์ของสัปดาห์ที่มีวันนั้น (สัปดาห์ = จันทร์–อาทิตย์)
+  function weekStart(k) { return addDays(k, -((parseKey(k).getDay() + 6) % 7)); }
+
+  // รอบพบหมอ: ตั้งแต่วันพบหมอครั้งที่ i ถึงวันก่อนพบหมอครั้งถัดไป (รอบสุดท้ายถึงวันนี้)
+  // n = 0 คือช่วงก่อนพบหมอครั้งแรก เริ่มจากวันแรกที่มีข้อมูล (firstKey)
+  function visitRounds(visits, firstKey, todayKey) {
+    var v = visits.filter(function (d, i) { return visits.indexOf(d) === i; }).sort();
+    if (!v.length) return [];
+    var out = [];
+    var add = function (n, from, next) {
+      var to = next ? addDays(next, -1) : todayKey;
+      if (to > todayKey) to = todayKey;
+      if (from <= to) out.push({ n: n, from: from, to: to });
+    };
+    if (firstKey && firstKey < v[0]) add(0, firstKey, v[0]);
+    v.forEach(function (d, i) { add(i + 1, d, v[i + 1]); });
+    return out;
+  }
+  // ผลต่างของค่าที่ปัดทศนิยม 1 ตำแหน่งแล้ว (ให้ตรงกับตัวเลขที่แสดง) ไม่ตีความดีหรือแย่
+  function diff1(prev, cur) {
+    if (prev === null || prev === undefined || cur === null || cur === undefined) return null;
+    return round1(round1(cur) - round1(prev));
   }
 
   // ---------- สำรองข้อมูล ----------
@@ -278,6 +302,7 @@
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,
+    weekStart: weekStart, visitRounds: visitRounds, diff1: diff1,
     BACKUP_FORMAT: BACKUP_FORMAT, validateBackup: validateBackup
   };
 });
