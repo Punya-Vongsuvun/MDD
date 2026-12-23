@@ -13,7 +13,7 @@ let fails = 0;
 const ok = (c, m) => { if (!c) fails++; console.log((c ? 'PASS ' : 'FAIL ') + m); };
 
 async function newApp(browser, opts = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: 1, hasTouch: true, acceptDownloads: true });
+  const ctx = await browser.newContext({ viewport: { width: 430, height: 932 }, deviceScaleFactor: opts.dpr || 1, hasTouch: true, acceptDownloads: true });
   const external = [];
   await ctx.route('**/*', (route) => {
     const u = new URL(route.request().url());
@@ -133,6 +133,19 @@ async function eightQ(browser) {
   await ctx.close();
 }
 
+// ความละเอียดเท่า iPhone (3x): canvas ของเยลลี่ทุกตัวต้องเป็นสี่เหลี่ยมจัตุรัส ไม่ถูกตัดครึ่ง
+async function retina(browser) {
+  const { ctx, page } = await newApp(browser, { time: '2026-12-23T09:00:00', dpr: 3 });
+  await page.goto(ORIGIN + '/'); await wait(page, 400);
+  await seed(page, [], [], { onboarded: true, startDate: '2026-12-22' });
+  for (const h of ['home', 'track', 'quiz/daily']) {
+    await page.goto(ORIGIN + '/#/' + h); await wait(page, 1200);
+    const c = await page.evaluate(() => [...document.querySelectorAll('.j-canvas')].map(x => x.width + 'x' + x.height));
+    ok(c.length > 0 && c.every(x => x.split('x')[0] === x.split('x')[1]), '3x screen: jelly canvases square on ' + h + ' ' + [...new Set(c)]);
+  }
+  await ctx.close();
+}
+
 async function others(browser) {
   const { ctx, page, errs } = await newApp(browser, { time: '2026-12-23T09:00:00' });
   await page.goto(ORIGIN + '/'); await wait(page, 400);
@@ -173,7 +186,7 @@ async function others(browser) {
 (async () => {
   const browser = await chromium.launch();
   const run = (f) => f(browser).catch(e => ok(false, f.name + ' crashed: ' + String(e).slice(0, 1500)));
-  await Promise.all([run(backfillFlow), run(eightQ), run(others)]);
+  await Promise.all([run(backfillFlow), run(eightQ), run(others), run(retina)]);
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
   process.exit(fails ? 1 : 0);
