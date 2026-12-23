@@ -82,14 +82,14 @@ async function backfillFlow(browser) {
   await page.screenshot({ path: OUT + '/a1-bell-missing.png' });
   await page.locator('.al-go').click(); await page.locator('.opt').first().waitFor();
   const q = await page.textContent('#qBody');
-  ok(q.includes('กรอกย้อนหลัง · วันที่ 29 พฤศจิกายน 2569') && q.includes('วันที่ 29 พฤศจิกายน 2569 ท่านมีอาการเหล่านี้หรือไม่'), 'backfill: date replaces "เมื่อวาน"');
+  ok(q.includes('กรอกย้อนหลัง · วันที่ 29 พฤศจิกายน 2569') && q.includes('วันที่ 29 พฤศจิกายน 2569 ท่านมีอาการเหล่านี้หรือไม่'), 'backfill: date replaces "วันนี้"');
   ok(!(await page.locator('#bell').isVisible()), 'bell hidden during quiz');
   await answer(page, [1, 1, 1, 1, 1, 1, 1, 1]);
   await page.locator('.opt[data-v="2"]').click(); await wait(page, 400);
   ok(await page.locator('.sheet a[href="tel:1323"]').count() === 1, 'backfill: item 9 > 1 still shows help card');
   await page.locator('.sheet [data-v="go"]').click(); await page.locator('#exNext').waitFor();
   const ex = (await page.locator('.ex-q').allTextContents()).join('|');
-  ok(!ex.includes('เมื่อวาน') && ex.includes('วันที่ 29 พฤศจิกายน 2569 มีอาการกังวล'), 'backfill: extra items use the date');
+  ok(!ex.includes('วันนี้') && ex.includes('วันที่ 29 พฤศจิกายน 2569 มีอาการกังวล'), 'backfill: extra items use the date');
   await page.locator('#exNext').click(); await page.waitForURL('**/#/result'); await page.locator('#resCluster').waitFor();
   ok((await page.textContent('#view')).includes('29 พฤศจิกายน 2569 (กรอกย้อนหลัง)'), 'backfill: result labelled');
   const r = await page.evaluate(() => DB.get('daily', '2026-11-29'));
@@ -100,8 +100,8 @@ async function backfillFlow(browser) {
   ok((await page.textContent('#view')).includes('* รายวันกรอกย้อนหลัง'), 'doctor report marks back-filled day');
   await page.goto(ORIGIN + '/#/home'); await page.locator('#homeCluster').waitFor(); await wait(page, 300);
   await page.locator('a[href="#/quiz/daily"]').click(); await page.locator('.qtext').waitFor();
-  ok((await page.textContent('#qBody')).includes('เมื่อวาน ท่านมีอาการเหล่านี้หรือไม่'), 'normal daily still says "เมื่อวาน"');
-  for (const d of ['2026-11-20', '2026-12-02', 'bad']) { await page.goto(ORIGIN + '/#/quiz/daily/' + d); await page.waitForURL('**/#/home', { timeout: 5000 }).catch(() => {}); ok(page.url().endsWith('#/home'), 'backfill refused for ' + d); }
+  ok((await page.textContent('#qBody')).includes('วันนี้ ท่านมีอาการเหล่านี้หรือไม่'), 'normal daily says "วันนี้"');
+  for (const d of ['2026-11-20', '2026-12-03', 'bad']) { await page.goto(ORIGIN + '/#/quiz/daily/' + d); await page.waitForURL('**/#/home', { timeout: 5000 }).catch(() => {}); ok(page.url().endsWith('#/home'), 'backfill refused for ' + d); }
   ok(errs.length === 0, 'backfill: no console errors ' + JSON.stringify(errs));
   await ctx.close();
 }
@@ -109,7 +109,7 @@ async function backfillFlow(browser) {
 async function eightQ(browser) {
   const { ctx, page, errs } = await newApp(browser, { time: '2026-12-23T09:00:00' });
   await page.goto(ORIGIN + '/'); await wait(page, 400);
-  await seed(page, [mkDaily('2026-12-22', 9, { extra: full })], [], { onboarded: true, startDate: '2026-12-22' });
+  await seed(page, [mkDaily('2026-12-23', 9, { extra: full })], [], { onboarded: true, startDate: '2026-12-23' });
   await page.goto(ORIGIN + '/#/quiz/8q'); await page.locator('#homeCluster').waitFor();
   ok(page.url().endsWith('#/home'), '8Q refused when nothing pending');
   await page.goto(ORIGIN + '/#/quiz/9q'); await page.locator('.opt').first().waitFor();
@@ -174,7 +174,9 @@ async function meds(browser) {
   const card = page.locator('.med-card').nth(1);
   await page.locator('.med-card').nth(0).locator('[data-t="1"]').click();
   await card.locator('.med-dose').nth(0).locator('[data-t="1"]').click();
-  ok(await page.locator('#medSave').isDisabled(), 'meds: one slot left → save disabled');
+  ok(await page.locator('#medSave').isEnabled() && await card.locator('.med-later').count() === 1, 'meds: tonight\'s bedtime dose may be left blank');
+  await page.locator('.med-card').nth(1).locator('.med-dose').nth(1).locator('[data-t="1"]').click(); await page.locator('.med-card').nth(1).locator('.med-dose').nth(1).locator('[data-t="1"]').click();
+  ok(await card.locator('.med-dose').nth(1).locator('[aria-pressed="true"]').count() === 0, 'meds: tap again clears bedtime tick');
   await card.locator('.med-dose').nth(1).locator('[data-t="0"]').click();
   ok(await card.locator('.med-dose').nth(0).locator('[data-t="1"]').getAttribute('aria-pressed') === 'true', 'meds: slots tick independently');
   await card.locator('summary').click(); await card.locator('.fields').nth(1).locator('[data-k="count"]').fill('1'); await card.locator('.fields').nth(1).locator('[data-k="count"]').dispatchEvent('change');
@@ -182,7 +184,7 @@ async function meds(browser) {
   await noOverflow(page, 'med step');
   await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: OUT + '/m2-tick.png' });
   await page.locator('#medSave').click(); await page.waitForURL('**/#/result'); await page.locator('#resCluster').waitFor();
-  const r = await page.evaluate(() => DB.get('daily', '2027-01-01'));
+  const r = await page.evaluate(() => DB.get('daily', '2027-01-02'));
   ok(JSON.stringify(r.meds.map(m => [m.name, m.slot, m.count, m.taken])) === '[["ยาเดิม","bed",1,true],["ยา ก","am",1,true],["ยา ก","bed",1,false]]', 'meds: saved per slot ' + JSON.stringify(r.meds));
   ok((await page.textContent('#view')).includes('20 mg × 1 เม็ด · เช้า'), 'meds: result page shows slot');
   const has = async (h, sel, list, name) => { await page.goto(ORIGIN + '/#/' + h); await page.locator(sel).first().waitFor(); await wait(page, 500); const x = await page.textContent('#view'); ok(list.every(k => x.includes(k)) && !x.includes('undefined'), 'meds shown: ' + name); };
@@ -196,10 +198,60 @@ async function meds(browser) {
   await ctx.close();
 }
 
+// ถามถึงวันนี้ / เรื่องนอนถามเมื่อคืน / วันใหม่เริ่มตี 4 / ยาก่อนนอนเว้นไว้แล้วกลับมาติ๊กจากกระดิ่ง / วันที่ต้องตอบ 9Q เมื่อยังไม่เคยทำ
+async function todayFlow(browser) {
+  const { ctx, page, errs } = await newApp(browser, { time: '2026-12-24T01:00:00' });
+  await page.goto(ORIGIN + '/'); await wait(page, 400);
+  await seed(page, [], [], { onboarded: true, startDate: '2026-12-23', meds: [{ id: 'n', name: 'ยา ก', mg: 20, doses: { am: 1, bed: 1 } }] });
+  await page.goto(ORIGIN + '/#/home'); await page.reload(); await page.addStyleTag({ content: SAFE }); await page.locator('#homeCluster').waitFor(); await wait(page, 400);
+  const mint = () => page.textContent('.tint-mint');
+  ok((await mint()).includes('ถามถึงวันนี้ (23 ธันวาคม 2569)') && (await mint()).includes('ก่อนตี 4'), 'today: 01:00 on 24 Dec counts as 23 Dec, explained');
+  ok((await page.textContent('.tint-lav')).includes('วันที่ต้องตอบ วันนี้ 23 ธันวาคม 2569'), '9Q never done: due date shown');
+  ok(await oneScreen(page), 'home fits one screen with 9Q date + 04:00 note');
+  ok(await page.textContent('#bellN') === '1', 'today not counted as forgotten');
+  await page.screenshot({ path: OUT + '/t0-home-night.png' });
+  await page.clock.setFixedTime(new Date('2026-12-24T04:00:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => document.querySelector('.tint-mint').textContent.includes('24 ธันวาคม 2569'), null, { timeout: 4000, polling: 100 }).catch(() => {});
+  ok((await mint()).includes('24 ธันวาคม 2569') && !(await mint()).includes('ก่อนตี 4'), 'today: 04:00 → new day, home redrawn on return');
+  await page.clock.setFixedTime(new Date('2026-12-23T20:00:00')); await page.reload(); await page.addStyleTag({ content: SAFE }); await page.locator('#homeCluster').waitFor(); await wait(page, 500);
+  await page.screenshot({ path: OUT + '/t1-home.png' });
+  await page.locator('a[href="#/quiz/daily"]').click(); await page.locator('.opt').first().waitFor();
+  ok((await page.textContent('#qBody')).includes('วันนี้ ท่านมีอาการเหล่านี้หรือไม่') && (await page.locator('.opt small').count()) === 5, 'item 1: today + examples');
+  await answer(page, [1, 1]);
+  const q3 = await page.textContent('#qBody');
+  ok(q3.includes('หลับยากหรือหลับๆตื่นๆหรือหลับมากไป') && q3.includes('เมื่อคืน (คืนวันที่ 22 ธ.ค. 69 ถึงเช้าวันที่ 23 ธ.ค. 69) ท่านมีอาการเหล่านี้หรือไม่') && !q3.includes('วันนี้ ท่าน'), 'item 3: last night with dates ');
+  ok((await page.locator('.opt').allTextContents()).join('|') === '1ไม่มีเลย|2เป็นช่วงสั้นๆ|3เป็นบางช่วงของคืน|4เป็นหลายช่วงของคืน|5เป็นเกือบทั้งวัน', 'item 3: night labels, no examples');
+  await page.screenshot({ path: OUT + '/t2-item3.png' });
+  await answer(page, [3]);
+  ok((await page.textContent('#qBody')).includes('วันนี้ ท่านมีอาการเหล่านี้หรือไม่') && (await page.locator('.opt small').count()) === 5, 'item 4: back to today');
+  await page.clock.setFixedTime(new Date('2026-12-24T04:05:00')); // ตอบคร่อมตี 4 → ยังเป็นของวันที่เริ่มตอบ
+  await answer(page, [1, 1, 1, 1, 1, 1]); await page.locator('#exNext').waitFor();
+  ok((await page.locator('.ex-card[data-id="S07"]').textContent()).includes('เมื่อคืน (คืนวันที่ 22'), 'sleep hours: last night');
+  await page.locator('#exNext').click(); await page.locator('#medSave').waitFor();
+  ok(await page.locator('#medSave').isDisabled(), 'meds: morning dose still required');
+  await page.locator('.med-dose').nth(0).locator('[data-t="1"]').click(); await noOverflow(page, 'med step (bedtime later)');
+  await page.screenshot({ path: OUT + '/t3-meds.png' });
+  await page.locator('#medSave').click(); await page.waitForURL('**/#/result', { timeout: 8000 }); await page.locator('#resCluster').waitFor();
+  ok((await page.textContent('#view')).includes('ยังไม่ได้ติ๊ก'), 'result: bedtime dose pending');
+  const r = await page.evaluate(() => DB.get('daily', '2026-12-23'));
+  ok(r && r.total === 11 && !r.backfill && JSON.stringify(r.meds.map(m => m.taken)) === '[true,null]', 'saved to the day the quiz started ' + JSON.stringify(r && r.meds));
+  await page.goto(ORIGIN + '/#/home'); await page.locator('#homeCluster').waitFor(); await wait(page, 400); await openBell(page);
+  ok(JSON.stringify(await kinds(page)) === '["9q","bed","part"]', 'bell: bedtime dose reminder ' + JSON.stringify(await kinds(page)));
+  await page.screenshot({ path: OUT + '/t4-bell.png' });
+  await page.locator('[data-kind="bed"] .al-go').click(); await page.locator('#medSave').waitFor();
+  ok(await page.locator('#medSave').isDisabled() && await page.locator('.med-later').count() === 0, 'past day: bedtime dose must be ticked');
+  await page.locator('.med-dose').nth(1).locator('[data-t="0"]').click(); await page.locator('#medSave').click(); await page.waitForURL('**/#/result', { timeout: 8000 });
+  const r2 = await page.evaluate(() => DB.get('daily', '2026-12-23'));
+  ok(r2.total === 11 && !r2.backfill && JSON.stringify(r2.meds.map(m => m.taken)) === '[true,false]', 'bell → tick saved, other answers kept');
+  ok(errs.length === 0, 'today flow: no console errors ' + JSON.stringify(errs));
+  await ctx.close();
+}
+
 async function others(browser) {
   const { ctx, page, errs } = await newApp(browser, { time: '2026-12-23T09:00:00' });
   await page.goto(ORIGIN + '/'); await wait(page, 400);
-  const rows = []; for (let i = 0; i < 40; i++) rows.push(mkDaily(new Date(Date.UTC(2026, 11, 22 - i)).toISOString().slice(0, 10), 9, { extra: full }));
+  const rows = []; for (let i = 0; i < 40; i++) rows.push(mkDaily(new Date(Date.UTC(2026, 11, 23 - i)).toISOString().slice(0, 10), 9, { extra: full }));
   rows[1].extra = { S07: 7 }; rows[20].total = 15;
   await seed(page, rows, [{ type: '9q', date: '2026-12-01', at: '2026-12-01T09:00:00Z', total: 20, level: 'severe', label: 'มีอาการของโรคซึมเศร้าระดับรุนแรง', helpCard: false, severe: true },
     { type: '8q', date: '2026-12-01', at: '2026-12-01T09:10:00Z', total: 18, level: 'severe', label: 'แนวโน้มที่จะฆ่าตัวตายระดับรุนแรง', helpCard: true, severe: true }], { onboarded: true, startDate: '2026-11-01', visits: ['2026-12-24'] });
@@ -217,12 +269,12 @@ async function others(browser) {
   await page.waitForFunction(() => document.querySelector('.al') && !document.querySelector('[data-kind="visit"]'), null, { timeout: 5000 }).catch(() => {});
   ok(JSON.stringify(await kinds(page)) === '["wrong","9q","part","backup"]', 'bell: dismiss removes only that alert');
   await page.locator('[data-kind="part"] .al-go').click(); await page.locator('#exNext').waitFor();
-  ok((await page.textContent('#qBody')).includes('21 ธันวาคม 2569') && await page.locator('.ex-card input').first().inputValue() === '7', 'part: jumps to extra step with saved answers');
+  ok((await page.textContent('#qBody')).includes('22 ธันวาคม 2569') && await page.locator('.ex-card input').first().inputValue() === '7', 'part: jumps to extra step with saved answers');
   await page.goto(ORIGIN + '/#/home'); await page.locator('#homeCluster').waitFor(); await wait(page, 300);
   await openBell(page); await page.locator('[data-kind="wrong"] .al-go').click(); await page.locator('.opt').first().waitFor();
-  ok((await page.textContent('#qBody')).includes('แก้ไขข้อมูล · วันที่ 2 ธันวาคม 2569'), 'wrong: older day opens for fixing');
+  ok((await page.textContent('#qBody')).includes('แก้ไขข้อมูล · วันที่ 3 ธันวาคม 2569'), 'wrong: older day opens for fixing');
   await answer(page, [1, 1, 1, 1, 1, 1, 1, 1, 1]); await page.locator('#exNext').click(); await page.waitForURL('**/#/result');
-  const fx = await page.evaluate(() => DB.get('daily', '2026-12-02'));
+  const fx = await page.evaluate(() => DB.get('daily', '2026-12-03'));
   ok(fx.total === 9 && !fx.backfill, 'wrong: fixed, not labelled as back-filled');
   await page.goto(ORIGIN + '/#/settings'); await page.locator('#bk').waitFor();
   const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#bk').click()]);
@@ -236,7 +288,7 @@ async function others(browser) {
 (async () => {
   const browser = await chromium.launch();
   const run = (f) => f(browser).catch(e => ok(false, f.name + ' crashed: ' + String(e).slice(0, 1500)));
-  await Promise.all([run(backfillFlow), run(eightQ), run(others), run(retina), run(meds)]);
+  await Promise.all([run(backfillFlow), run(eightQ), run(others), run(retina), run(meds), run(todayFlow)]);
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
   process.exit(fails ? 1 : 0);

@@ -98,7 +98,7 @@ async function seed(page, daily, assessments, meta) {
     ok((await page.locator('.qtext').textContent()) === 'เบื่อ ไม่สนใจอยากทำอะไร', 'daily item 1 text verbatim (9Q ข้อ 1)');
     ok((await page.textContent('.qcount')).includes('ข้อ 1 / 10'), 'daily: 9 items + extra step');
     ok((await page.textContent('#view')).includes('Torous J et al.'), 'daily: source shows Torous 2015');
-    ok((await page.textContent('#view')).includes('ฉบับรายวันเป็นการปรับช่วงเวลาตามงานวิจัย ไม่ใช่ฉบับทางการของกรมสุขภาพจิต'), 'daily: official-status notice shown');
+    ok((await page.textContent('#view')).includes('ตามที่ผู้ใช้กำหนด ไม่ใช่ฉบับทางการของกรมสุขภาพจิต'), 'daily: official-status notice shown');
     ok(await page.locator('#qWalker .jelly').count() === 1 && await page.locator('#qPeek .jelly').count() === 1 && await page.locator('.quiz-deco').count() === 2, 'quiz (daily): 4 jellies — progress walker, peek, 2 corners');
     const w0 = await page.evaluate(() => document.getElementById('qWalker').style.left);
     ok(await page.locator('#helpFab').isVisible(), 'help button visible on quiz');
@@ -120,7 +120,7 @@ async function seed(page, daily, assessments, meta) {
     ok(await page.locator('.ex-card').count() === 8 && (await page.textContent('.qcount')).includes('ข้อ 10 / 10'), 'extra step: 8 items on one page');
     const exTexts = await page.locator('.ex-card .ex-q').allTextContents();
     ok(JSON.stringify(exTexts) === JSON.stringify(QX.items.map(i => i.text)), 'extra step: item texts from questions.json');
-    ok(QX.items.every(i => i.kind === 'hours' || i.text.replace(/^เมื่อวาน/, 'วันนี้') === i.sourceText), 'extra: texts = Daily Checklist with "วันนี้" → "เมื่อวาน" only');
+    ok(QX.items.every(i => i.text === i.sourceText), 'extra: texts = Daily Checklist verbatim');
     ok(await page.locator('.ex-opt[aria-pressed="true"], .ex-st[aria-pressed="true"]').count() === 0, 'extra step: nothing pre-selected');
     ok((await page.textContent('#view')).includes(QX.officialStatusNotice) && (await page.textContent('#view')).includes('Daily Checklist'), 'extra step: source + not-standard notice');
     await page.fill('.ex-card[data-id="S07"] input[data-k="h"]', '25'); await wait(page, 100);
@@ -135,7 +135,7 @@ async function seed(page, daily, assessments, meta) {
     await page.screenshot({ path: OUT + '/04-saving.png' });
     await wait(page, 1500);
     ok(page.url().endsWith('#/result'), 'daily → result');
-    ok((await page.textContent('#view')).includes('6 ธันวาคม 2569'), 'daily record dated yesterday (6 ธ.ค. 2569)');
+    ok((await page.textContent('#view')).includes('7 ธันวาคม 2569'), 'daily record dated today (7 ธ.ค. 2569)');
     await page.goto(ORIGIN + '/#/home'); await wait(page, 400);
     ok((await page.textContent('#view')).includes('แก้ไขคำตอบ'), 'home: daily answered → edit button');
     ok(!(await page.evaluate(() => DB.all('daily')))[0].helpCard, 'daily item 9 = 1 → no help card');
@@ -164,7 +164,7 @@ async function seed(page, daily, assessments, meta) {
     ok(await page.locator('.ex-card[data-id="M06"] .ex-opt[data-v="4"][aria-pressed="true"]').count() === 1 && (await page.inputValue('.ex-card[data-id="S07"] input[data-k="h"]')) === '6', 'edit: extra answers pre-filled');
     ok((await page.textContent('#exNext')) === 'ถัดไป', 'extra step → next (med step follows)');
     await page.locator('#exNext').click(); await wait(page, 400);
-    ok((await page.textContent('.qtext')) === 'ยาที่กินเมื่อวาน' && await page.locator('.med-card').count() === 2, 'med step: 2 meds to tick');
+    ok((await page.textContent('.qtext')) === 'ยาที่กินวันนี้' && await page.locator('.med-card').count() === 2, 'med step: 2 meds to tick');
     ok(await page.locator('#medSave').isDisabled(), 'med step: save disabled until every med ticked');
     await page.locator('.med-card').nth(0).locator('.med-opt[data-t="1"]').click();
     await page.locator('.med-card').nth(1).locator('.med-opt[data-t="0"]').click();
@@ -175,7 +175,7 @@ async function seed(page, daily, assessments, meta) {
     await page.screenshot({ path: OUT + '/03b-med-step.png', fullPage: true });
     await page.locator('#medSave').click(); await wait(page, 1800);
     const dailyRows = await page.evaluate(() => DB.all('daily'));
-    ok(dailyRows.length === 1 && dailyRows[0].total === 42 && dailyRows[0].date === '2026-12-06' && dailyRows[0].helpCard === true, 'same-day re-answer edits existing record (1 row, total 42, help card)');
+    ok(dailyRows.length === 1 && dailyRows[0].total === 42 && dailyRows[0].date === '2026-12-07' && dailyRows[0].helpCard === true, 'same-day re-answer edits existing record (1 row, total 42, help card)');
     ok(JSON.stringify(dailyRows[0].meds.map(m => [m.name, m.mg, m.taken])) === '[["Sertraline",100,true],["Clonazepam",0.5,false]]', 'daily record stores meds ' + JSON.stringify(dailyRows[0].meds));
     ok(await page.locator('.help-card a[href="tel:1323"]').count() === 1 && (await page.textContent('#view')).includes('บันทึกยา'), 'daily result: help card + med record');
     ok((await page.evaluate(() => DB.getMeta('meds')))[0].mg === 50, 'changing a day\'s dose does not change the med list');
@@ -418,7 +418,7 @@ async function seed(page, daily, assessments, meta) {
     const med = (taken) => [{ id: 'm1', name: 'ยา ก', mg: 20, count: 1, time: '08:00', taken }];
     await seed(page, [
       mkDaily('2026-10-20', 30), mkDaily('2026-11-12', 25, { meds: med(true), extra: { S07: 5, X01: 1 } }), mkDaily('2026-11-13', 21, { meds: med(false), helpCard: true }),
-      mkDaily('2026-12-15', 15), mkDaily('2026-12-21', 12, { meds: med(true), extra: { S07: 7.5, X01: 0 } }), mkDaily('2026-12-22', 14)
+      mkDaily('2026-12-15', 15), mkDaily('2026-12-22', 12, { meds: med(true), extra: { S07: 7.5, X01: 0 } }), mkDaily('2026-12-23', 14)
     ], [q9('2026-11-14', 12, 'น้อย'), q9('2026-12-16', 8, 'น้อย')], { onboarded: true, startDate: '2026-10-01' });
     const txt = () => page.textContent('#view');
     await page.goto(ORIGIN + '/#/home'); await page.reload(); await wait(page, 500);
@@ -427,8 +427,8 @@ async function seed(page, daily, assessments, meta) {
 
     await page.goto(ORIGIN + '/#/track'); await wait(page, 600);
     await page.locator('#modeSeg [data-v="day"]').click(); await wait(page, 400);
-    ok(await page.inputValue('#stDate') === '2026-12-22' && (await txt()).includes('14 / 45'), 'track day: opens on latest day (yesterday)');
-    ok(await page.locator('#stNext').isDisabled(), 'track day: cannot go past yesterday');
+    ok(await page.inputValue('#stDate') === '2026-12-23' && (await txt()).includes('14 / 45'), 'track day: opens on today');
+    ok(await page.locator('#stNext').isDisabled(), 'track day: cannot go past today');
     await page.locator('#stPrev').click(); await wait(page, 400);
     ok((await txt()).includes('12 / 45') && (await txt()).includes('7 ชม. 30 นาที') && (await txt()).includes('ยา ก'), 'track day: previous day shows score, extra, meds');
     ok(!(await txt()).includes('9Q ข้อ 9') && await page.locator('canvas:not(.jelly canvas)').count() === 0, 'track day: no 9Q result/chart');
@@ -438,7 +438,7 @@ async function seed(page, daily, assessments, meta) {
 
     await page.locator('#modeSeg [data-v="week"]').click(); await wait(page, 500);
     ok((await txt()).includes('2 / 7 วัน') && await page.locator('table.week tr').count() === 11, 'track week: current week, 9 items + total');
-    ok(JSON.stringify(await page.locator('table.week .sum td').allTextContents()) === JSON.stringify(['รวม', '12', '14', '–', '–', '–', '–', '–']), 'track week: totals under correct weekday');
+    ok(JSON.stringify(await page.locator('table.week .sum td').allTextContents()) === JSON.stringify(['รวม', '–', '12', '14', '–', '–', '–', '–']), 'track week: totals under correct weekday');
     ok(await page.locator('#view .tint-lav').count() === 0, 'track week: no 9Q card when not done that week');
     await page.locator('#stPrev').click(); await wait(page, 500);
     ok((await page.textContent('#view .tint-lav')).includes('8/27'), 'track week: 9Q shown in the week it was done');
