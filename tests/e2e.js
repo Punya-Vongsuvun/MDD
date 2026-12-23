@@ -235,14 +235,14 @@ async function seed(page, daily, assessments, meta) {
     ok(as.length === 3 && as[2].type === '8q' && as[2].linkedTo === as[1].id, '8Q saved and linked to its 9Q');
 
     // 8Q ข้อ 3 ไม่ใช่ → ไม่ถาม 3a (ผ่าน core test แล้ว) / หน้าหลักแสดงคะแนนล่าสุด
-    await page.goto(ORIGIN + '/#/home'); await wait(page, 500);
+    await page.goto(ORIGIN + '/#/home'); await page.locator('#homeCluster').waitFor(); await wait(page, 500);
     const homeTxt = await page.textContent('#view');
     ok(homeTxt.includes('ครั้งถัดไปในอีก') && homeTxt.includes('14'), 'home: 9Q card shows days remaining (14)');
     ok(await page.evaluate(() => Jelly.isCalm()), 'home calm when latest result severe');
     await page.screenshot({ path: OUT + '/10-home.png', fullPage: true });
 
     // หน้าติดตาม
-    await page.goto(ORIGIN + '/#/track'); await wait(page, 800);
+    await page.goto(ORIGIN + '/#/track'); await page.locator('#modeSeg').waitFor(); await wait(page, 800);
     ok(await page.locator('canvas:not(.j-canvas)').count() === 5, 'track: 3 charts (daily/9Q/8Q) + extra sleep & 0–4 symptoms (F03 only "ไม่เกี่ยวข้อง" → no chart)');
     const trx = await page.textContent('#view');
     ok(trx.includes('ชั่วโมงหลับจริง') && trx.includes('ไม่รวมคะแนนข้ามข้อ'), 'track: extra summary card');
@@ -310,12 +310,6 @@ async function seed(page, daily, assessments, meta) {
     await page.goto(ORIGIN + '/#/monthly/2026-10'); await wait(page, 700);
     ok((await page.textContent('#view')).includes('0 / 31 วัน'), 'empty month detail renders');
     await page.goto(ORIGIN + '/#/monthly/2026-12'); await wait(page, 900);
-    await page.evaluate(() => Charts.freezeForPrint(document.getElementById('view')));
-    await page.emulateMedia({ media: 'print' });
-    const pdf = await page.pdf({ preferCSSPageSize: true });
-    fs.writeFileSync(OUT + '/monthly-2026-12.pdf', pdf);
-    await page.emulateMedia({ media: 'screen' });
-    ok(pdf.length > 10000, 'monthly PDF generated (' + pdf.length + ' bytes)');
 
     // สรุปให้แพทย์
     await page.goto(ORIGIN + '/#/doctor'); await wait(page, 600);
@@ -329,12 +323,31 @@ async function seed(page, daily, assessments, meta) {
     ok(await page.locator('#dOut table.t tr').count() >= 8, 'doctor score table rows');
     await page.screenshot({ path: OUT + '/14-doctor.png', fullPage: true });
     await noOverflow(page, 'doctor');
-    await page.evaluate(() => Charts.freezeForPrint(document.getElementById('view')));
-    await page.emulateMedia({ media: 'print' });
-    const pdf2 = await page.pdf({ preferCSSPageSize: true });
-    fs.writeFileSync(OUT + '/doctor.pdf', pdf2);
-    ok(pdf2.length > 10000, 'doctor PDF generated (' + pdf2.length + ' bytes)');
-    await page.emulateMedia({ media: 'screen' });
+
+    ok(JSON.stringify(await page.locator('#dOut .grp-t').allTextContents()) === JSON.stringify(['ภาพรวม', 'แบบประเมิน', 'บันทึกประจำวัน', 'ภาคผนวก']), 'report: 4 main groups');
+    const subs = (await page.locator('#dOut .sub h3').allTextContents()).map((x) => x.split(' ')[0]);
+    ok(['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '3.5', '4.1', '4.2'].every((n) => subs.includes(n)), 'report: all sub-groups numbered');
+    ok((await page.textContent('#dOut .how')).includes('คะแนนน้อย = อาการน้อย (ดีกว่า)'), 'report: how to read scores in summary table');
+    ok(dt.includes('Torous J et al.') && dt.includes('ไม่ใช่แบบประเมินมาตรฐาน') && dt.includes('แอปนี้ใช้ติดตามอาการ'), 'report: sources, notice and disclaimer kept');
+    // ปุ่มบันทึกเป็น PDF: แอปสร้างไฟล์เอง (ไม่ใช้ window.print)
+    const isPdf = (b) => b.slice(0, 5).toString('latin1') === '%PDF-' && b.slice(-6).toString('latin1') === '%%EOF\n';
+    await page.evaluate(() => { window.__print = 0; window.print = () => { window.__print++; }; Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true }); });
+    const [dlp] = await Promise.all([page.waitForEvent('download'), page.locator('#pdf').click()]);
+    ok(dlp.suggestedFilename() === 'MDD-2026-11-01_2026-12-31.pdf' && isPdf(fs.readFileSync(await dlp.path())), 'pdf button: no file share → downloads PDF');
+    await page.evaluate(() => {
+      window.__shared = []; window.__err = null;
+      Object.defineProperty(navigator, 'canShare', { value: (d) => !!(d.files && d.files.length), configurable: true });
+      Object.defineProperty(navigator, 'share', { value: (d) => { const e = window.__err; window.__err = null; if (e) return Promise.reject(new DOMException('x', e)); window.__shared.push(d.files[0]); return Promise.resolve(); }, configurable: true });
+    });
+    await page.locator('#pdf').click(); await wait(page, 200);
+    const sh = await page.evaluate(async () => { const f = window.__shared[0]; return f && { name: f.name, type: f.type, head: (await f.text()).slice(0, 5) }; });
+    ok(sh && sh.type === 'application/pdf' && sh.head === '%PDF-', 'pdf button: opens share sheet with PDF file');
+    await page.evaluate(() => { window.__err = 'AbortError'; }); await page.locator('#pdf').click(); await wait(page, 200);
+    ok(await page.locator('.sheet').count() === 0, 'pdf button: user cancels share → no error');
+    await page.evaluate(() => { window.__err = 'NotAllowedError'; }); await page.locator('#pdf').click(); await wait(page, 200);
+    await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 200);
+    ok(await page.evaluate(() => window.__shared.length) === 2, 'pdf button: share refused → second tap shares');
+    ok(await page.evaluate(() => window.__print) === 0 && await page.locator('.pdf-root').count() === 0, 'pdf button: no window.print, temp page removed');
 
     // สำรอง → ลบ (2 ชั้น) → นำเข้า
     await page.goto(ORIGIN + '/#/settings'); await wait(page, 500);
