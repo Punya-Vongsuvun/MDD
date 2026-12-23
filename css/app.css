@@ -316,23 +316,31 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .med-form .field { flex: 1 1 45%; }
 .med-card .med-name { font-weight: 800; font-size: 19px; }
 [data-slot] { margin-top: 8px; }
-.med-dose { margin-top: 12px; }
-.med-dose + .med-dose { border-top: 1px solid var(--line); padding-top: 12px; }
-.med-line b { font-size: 17px; }
-.med-dose .med-seg { margin-top: 8px; }
 .med-at { margin-top: 10px; }
-.med-at[hidden] { display: none; }
-.med-at input { -webkit-appearance: none; appearance: none; min-width: 0; text-align: left; }
+.med-at[hidden], .med-at1[hidden], .med-last[hidden] { display: none; }
+.med-at input, .med-at1 input { -webkit-appearance: none; appearance: none; min-width: 0; text-align: left; }
 .med-later { margin: 8px 0 0; }
-.med-edit .fields + .fields { margin-top: 10px; }
 .med-seg { display: flex; gap: 10px; margin-top: 12px; }
 .med-seg .opt { flex: 1; justify-content: center; min-height: 58px; font-weight: 700; }
-.med-edit { margin-top: 10px; }
-.med-edit summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 44px; display: flex; align-items: center; }
-.med-edit .fields { flex-wrap: wrap; }
-.med-edit .field { flex: 1 1 30%; }
 .btn.sm { min-height: 40px; width: auto; padding: 0 16px; font-size: 14px; margin: 0; display: inline-flex; }
 .med-card .opt { background: #f2f2f5; }
+
+/* ยาแต่ละตัวในช่วง (แตะเพื่อแก้เฉพาะตัว) และรายการเลือกข้อที่จะแก้ */
+.med-head { display: flex; justify-content: space-between; align-items: baseline; }
+.med-last { margin-top: 4px; min-height: 48px; font-size: 15px; }
+.med-rows { margin-top: 12px; }
+.med-row { border-top: 1px solid var(--line); }
+.med-row summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 0; }
+.med-row summary::-webkit-details-marker { display: none; }
+.med-row[open] { padding-bottom: 14px; }
+.med-row[open] .chev { transform: rotate(90deg); }
+.med-row .fields, .med-at1 { margin-top: 10px; }
+.med-st { font-size: 14px; text-align: right; }
+.ed-t { flex: 1; min-width: 0; }
+.ed-t b, .ed-t .muted { display: block; overflow-wrap: anywhere; }
+.ed-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 0; border: 0; background: none; text-align: left; font-size: 16px; line-height: 1.45; cursor: pointer; }
+.ed-row + .ed-row { border-top: 1px solid var(--line); }
+.ed-v { flex: 0 0 34px; height: 34px; line-height: 34px; text-align: center; border-radius: 50%; background: #f0f0f3; font-weight: 800; }
 
 /* บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว) — ทุกข้อในหน้าเดียว */
 .ex-card .ex-q { font-weight: 800; font-size: 18px; line-height: 1.45; margin: 4px 0 12px; }

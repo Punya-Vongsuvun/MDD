@@ -95,6 +95,14 @@
     }).filter(function (x) { return x.items.length; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
   }
 
+  // เวลาที่กินครั้งล่าสุดของช่วงเดียวกัน ก่อนวันที่กำหนด (ไว้ให้กดใช้ซ้ำ ไม่ใส่ให้เอง)
+  function lastMedTime(dailyRows, slot, beforeKey) {
+    var last = medTimes(dailyRows).filter(function (x) {
+      return x.date < beforeKey && x.items.some(function (m) { return m.slot === slot; });
+    }).pop();
+    return last ? last.items.filter(function (m) { return m.slot === slot; })[0].at : null;
+  }
+
   function score9q(Q, ans) {
     var ins = Q.instruments['9q'], valid = ins.options.map(function (o) { return o.score; });
     var total = 0;
@@ -435,7 +443,7 @@
   return {
     pad: pad, dateKey: dateKey, parseKey: parseKey, addDays: addDays, diffDays: diffDays,
     monthKey: monthKey, addMonths: addMonths, daysInMonth: daysInMonth, monthRange: monthRange,
-    appDay: appDay, dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, medTimes: medTimes, medRows: medRows, medKey: medKey, MED_SLOTS: MED_SLOTS, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
+    appDay: appDay, dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, medTimes: medTimes, lastMedTime: lastMedTime, medRows: medRows, medKey: medKey, MED_SLOTS: MED_SLOTS, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,
