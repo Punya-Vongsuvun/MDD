@@ -320,6 +320,9 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .med-dose + .med-dose { border-top: 1px solid var(--line); padding-top: 12px; }
 .med-line b { font-size: 17px; }
 .med-dose .med-seg { margin-top: 8px; }
+.med-at { margin-top: 10px; }
+.med-at[hidden] { display: none; }
+.med-at input { -webkit-appearance: none; appearance: none; min-width: 0; text-align: left; }
 .med-later { margin: 8px 0 0; }
 .med-edit .fields + .fields { margin-top: 10px; }
 .med-seg { display: flex; gap: 10px; margin-top: 12px; }

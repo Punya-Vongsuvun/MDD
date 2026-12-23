@@ -545,11 +545,12 @@
     var o = { id: m.id, name: m.name, mg: m.mg, count: m.count };
     if (m.slot) o.slot = m.slot; else o.time = m.time;
     o.taken = taken;
+    if (taken === true && m.at) o.at = m.at;  // เวลาที่กินจริง 'HH:MM' (ไม่บังคับ)
     return o;
   }
   function medDayRows(meds) {
     return '<table class="t">' + meds.map(function (m) {
-      return '<tr><td><b>' + esc(m.name) + '</b><br><span class="muted small">' + medLine(m) + '</span></td><td>' + (m.taken === null ? 'ยังไม่ได้ติ๊ก' : m.taken ? 'กินแล้ว' : 'ไม่ได้กิน') + '</td></tr>';
+      return '<tr><td><b>' + esc(m.name) + '</b><br><span class="muted small">' + medLine(m) + '</span></td><td>' + (m.taken === null ? 'ยังไม่ได้ติ๊ก' : m.taken ? 'กินแล้ว' + (m.at ? ' ' + esc(m.at) + ' น.' : '') : 'ไม่ได้กิน') + '</td></tr>';
     }).join('') + '</table>';
   }
   // สรุปจำนวนวัน (ตัวเลขเท่านั้น ไม่ตีความ)
@@ -562,6 +563,14 @@
     return '<table class="t"><tr><th>ยา</th><th class="num">กินแล้ว</th><th class="num">ไม่ได้กิน</th></tr>' + list.map(function (m) {
         return '<tr><td><b>' + esc(m.name) + '</b><br><span class="muted small">' + medLine(m) + '</span></td><td class="num">' + m.taken + ' วัน</td><td class="num">' + m.notTaken + ' วัน</td></tr>';
       }).join('') + '</table>';
+  }
+  // ตารางวันที่ + เวลาที่กินจริง (รายงานและ PDF)
+  function medTimeTable(list) {
+    return '<table class="t notes"><tr><th>วันที่</th><th>เวลาที่กิน</th></tr>' + list.map(function (x) {
+      return '<tr><td class="nw">' + esc(thaiShort(x.date)) + '</td><td>' + x.items.map(function (m) {
+        return '<div>' + esc(m.name) + ' ' + esc(m.mg) + ' mg' + (m.slot ? ' · ' + SLOT[m.slot] : '') + ' <b>' + esc(m.at) + ' น.</b></div>';
+      }).join('') + '</td></tr>';
+    }).join('') + '</table>';
   }
   function medAmount(m) { return esc(m.mg) + ' mg × ' + esc(m.count) + ' เม็ด'; }
   // ยาตัวเดียวกันหลายช่วงอยู่การ์ดเดียวกัน
@@ -583,6 +592,7 @@
           return '<div class="med-dose" data-i="' + x.i + '"><div class="med-line"><b>' + medWhen(m) + '</b> <span class="muted small">' + medAmount(m) + '</span></div>' +
             '<div class="med-seg"><button class="opt med-opt" data-t="1" aria-pressed="' + (m.taken === true) + '">กินแล้ว</button>' +
             '<button class="opt med-opt" data-t="0" aria-pressed="' + (m.taken === false) + '">ไม่ได้กิน</button></div>' +
+            '<div class="field med-at"' + (m.taken === true ? '' : ' hidden') + '><label for="mt' + x.i + '">เวลาที่กิน (ไม่บังคับ)</label><input type="time" id="mt' + x.i + '" value="' + esc(m.at || '') + '"></div>' +
             (canSkip(m) ? '<p class="muted small med-later">ยังไม่ถึงเวลากินคืนนี้ เว้นไว้ก่อนได้ กระดิ่งจะเตือนให้กลับมาติ๊ก</p>' : '') + '</div>';
         }).join('') +
           '<details class="med-edit"><summary>วันนั้นกินไม่ตรงกับปกติ (แก้ขนาด/จำนวน)</summary>' + g.map(function (x) {
@@ -602,11 +612,14 @@
     body.querySelectorAll('.med-card').forEach(function (card) {
       card.querySelectorAll('.med-dose').forEach(function (dose) {
         var m = session.meds[+dose.getAttribute('data-i')];
+        var at = dose.querySelector('.med-at'), atIn = at.querySelector('input');
+        ['input', 'change'].forEach(function (ev) { atIn.addEventListener(ev, function () { m.at = atIn.value; }); });
         dose.querySelectorAll('.med-opt').forEach(function (b) {
           b.addEventListener('click', function () {
             var v = b.getAttribute('data-t') === '1';
             m.taken = canSkip(m) && m.taken === v ? null : v;  // กดซ้ำ = ยกเลิก (เฉพาะช่วงที่เว้นได้)
             dose.querySelectorAll('.med-opt').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b && m.taken !== null)); });
+            at.hidden = m.taken !== true;
             quizJellies().forEach(function (el) { J.nudge(el); });
             refresh();
           });
@@ -1019,6 +1032,7 @@
       var pt = function (l) { return C.stats(l.map(function (x) { return { x: C.diffDays(mk + '-01', x.date), y: x.total }; })); };
       var rep = report({
         range: C.monthRange(mk), days: r.daysInMonth, daily: r.daily, q9: r.q9, q8: r.q8, meds: r.meds || [], extra: r.extra, risk: r.risk,
+        medTimes: C.medTimes(x[1].filter(function (d) { return C.monthKey(d.date) === mk; })),
         notes: C.notesOf(x[1].filter(function (d) { return C.monthKey(d.date) === mk; }), true),  // อ่านจากข้อมูลจริง ให้ตรงกับที่ติ๊ก "ให้หมอเห็น" ล่าสุด
         dailyStats: r.dailyStats, q9Stats: pt(r.q9), q8Stats: pt(r.q8)
       }, 'm', {
@@ -1057,7 +1071,7 @@
   }
 
   // ---------- รายงาน 4 กลุ่ม (ใช้ร่วมกันทั้งให้แพทย์และรายเดือน บนจอและ PDF) ----------
-  // D: {range, days, daily, q9, q8, dailyStats, q9Stats, q8Stats, meds, extra, risk, notes (เฉพาะที่ให้หมอเห็น), questions (ที่ยังไม่ได้ถาม)}; second: การ์ด 1.2 {title, html}
+  // D: {range, days, daily, q9, q8, dailyStats, q9Stats, q8Stats, meds, extra, risk, medTimes, notes (เฉพาะที่ให้หมอเห็น), questions (ที่ยังไม่ได้ถาม)}; second: การ์ด 1.2 {title, html}
   function report(D, prefix, second) {
     var I = Q.instruments, X = I.extra, sets = [];
     var none = '<p class="muted">ไม่มีข้อมูลในช่วงนี้</p>';
@@ -1133,6 +1147,11 @@
       row(card('3.3', extraItem('F03').short + ' (0–4)', itemBody('F03'), 'tall') + card('3.4', 'แอลกอฮอล์', ynRows(['L05'])) +
         card('3.5', 'การกินยา', D.meds.length ? medTable(D.meds) : none) +
         (hasE ? '<p class="muted small full">* อื่นๆ = ไม่ทราบ/ไม่สะดวกตอบ/ไม่เกี่ยวข้อง/ประเมินไม่ได้ · ตัวเลขเท่านั้น ไม่รวมคะแนนข้ามข้อ และไม่มีเกณฑ์แปลผล</p>' : '')) +
+      chunks(D.medTimes || [], 20).map(function (l, i) {
+        return row(card('3.5', 'เวลากินยา' + (i ? ' (ต่อ)' : ''), '<p class="muted small">เฉพาะวันที่ใส่เวลาไว้' +
+          (l.some(function (x) { return x.items.some(function (m) { return m.at < '04:00'; }); }) ? ' · เวลาหลังเที่ยงคืนถึงก่อนตี 4 นับเป็นของวันก่อนหน้า' : '') + '</p>' +
+          '<div class="cols2">' + chunks(l, Math.ceil(l.length / 2)).map(medTimeTable).join('') + '</div>', 'full'));
+      }).join('') +
       textRows('3.6', 'โน้ตของวัน', D.notes || []);
 
     // 4 ภาคผนวก
@@ -1194,7 +1213,7 @@
       var S = C.summarize(Q, r[0], r[1], docRange[0], docRange[1]);
       var range = [docRange[0], docRange[1]];
       S.range = range;
-      S.notes = C.notesOf(S.daily, true); S.questions = C.openQuestions(r[2]);
+      S.medTimes = C.medTimes(S.daily); S.notes = C.notesOf(S.daily, true); S.questions = C.openQuestions(r[2]);
       view.querySelector('#askN').textContent = 'ยังไม่ได้ถาม ' + S.questions.length + ' ข้อ';
       var rep = report(S, 'd', {
         title: 'แนวโน้ม (ความชันเชิงเส้น)',
