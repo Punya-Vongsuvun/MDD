@@ -24,10 +24,14 @@
   function monthRange(mk) { return [mk + '-01', mk + '-' + pad(daysInMonth(mk))]; }
   function inRange(k, from, to) { return k >= from && k <= to; }
 
-  // วันที่บันทึกของแบบรายวัน = วันก่อนวันที่ตอบ (questions.json: recordDate = previous_day)
+  // วันของแอปเริ่มตี 4: ก่อนตี 4 ยังนับเป็นวันก่อนหน้า (ผู้ใช้ยืนยัน)
+  var DAY_START = 4;
+  function appDay(now) { var d = new Date(now); d.setHours(d.getHours() - DAY_START); return dateKey(d); }
+
+  // วันที่บันทึกของแบบรายวัน = วันที่ตอบ (questions.json: recordDate = same_day)
   function dailyRecordDate(Q, answeredKey) {
     var rd = Q.instruments.daily.recordDate;
-    if (rd === 'previous_day') return addDays(answeredKey, -1);
+    if (rd === 'same_day') return answeredKey;
     throw new Error('unknown recordDate rule: ' + rd);
   }
 
@@ -71,6 +75,7 @@
     var map = {}, order = [];
     dailyRows.forEach(function (r) {
       (r.meds || []).forEach(function (m) {
+        if (m.taken === null) return;  // ยาก่อนนอนที่ยังไม่ได้ติ๊ก ไม่นับ
         var k = medKey(m);
         if (!map[k]) {
           map[k] = { name: m.name, mg: m.mg, count: m.count };
@@ -281,19 +286,19 @@
   // ---------- รายการแจ้งเตือน (กระดิ่ง) ----------
   var BACKFILL_DAYS = 7;   // กรอกย้อนหลังได้ 7 วัน (ผู้ใช้ยืนยัน)
   var BACKUP_EVERY = 30;   // เตือนสำรองข้อมูลทุก 30 วัน
-  // วันที่ยังไม่ได้กรอกแบบรายวัน ใน 7 วันล่าสุด นับจากวันแรกที่ใช้แอป (เมื่อวานนับเสมอ) เรียงใหม่ไปเก่า
+  // วันที่ยังไม่ได้กรอกแบบรายวัน ใน 7 วันล่าสุด ก่อนวันนี้ นับจากวันแรกที่ใช้แอป เรียงใหม่ไปเก่า (วันนี้ยังไม่ถือว่าลืม)
   function missingDaily(Q, daily, startKey, todayKey) {
     var have = {}, first = startKey || todayKey, last = dailyRecordDate(Q, todayKey), out = [];
     daily.forEach(function (r) { have[r.date] = true; if (r.date < first) first = r.date; });
-    for (var i = 0; i < BACKFILL_DAYS; i++) {
+    for (var i = 1; i <= BACKFILL_DAYS; i++) {
       var k = addDays(last, -i);
-      if (!have[k] && (i === 0 || k >= first)) out.push(k);
+      if (!have[k] && k >= first) out.push(k);
     }
     return out;
   }
   function canFillDaily(Q, key, todayKey) {
     var last = dailyRecordDate(Q, todayKey);
-    return /^\d{4}-\d{2}-\d{2}$/.test(key) && key <= last && key > addDays(last, -BACKFILL_DAYS);
+    return /^\d{4}-\d{2}-\d{2}$/.test(key) && key <= last && key >= addDays(last, -BACKFILL_DAYS);
   }
   // ข้อมูลรายวันที่ผิดรูปแบบ: คะแนนอยู่นอกช่วง, คะแนนรวมไม่ตรงกับผลบวก, วันที่อยู่ในอนาคต, ชั่วโมงหลับนอก 0–24
   function dailyErrors(Q, r, todayKey) {
@@ -329,6 +334,10 @@
     if (miss.length) out.push({ kind: 'missing', dates: miss });
     var n9 = next9q(Q, d.assessments, todayKey);
     if (n9.due) out.push({ kind: '9q', dueDate: n9.dueDate });
+    // ยาก่อนนอนที่เว้นไว้ตอนตอบ (ยังไม่ถึงเวลากิน)
+    var bed = d.daily.filter(function (r) { return canFillDaily(Q, r.date, todayKey) && (r.meds || []).some(function (m) { return m.taken === null; }); })
+      .map(function (r) { return r.date; }).sort().reverse();
+    if (bed.length) out.push({ kind: 'bed', dates: bed });
     var X = Q.instruments.extra, part = [];
     d.daily.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).forEach(function (r) {
       if (!canFillDaily(Q, r.date, todayKey) || off.indexOf('part:' + r.date) >= 0) return;
@@ -392,7 +401,7 @@
   return {
     pad: pad, dateKey: dateKey, parseKey: parseKey, addDays: addDays, diffDays: diffDays,
     monthKey: monthKey, addMonths: addMonths, daysInMonth: daysInMonth, monthRange: monthRange,
-    dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, medRows: medRows, medKey: medKey, MED_SLOTS: MED_SLOTS, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
+    appDay: appDay, dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, medRows: medRows, medKey: medKey, MED_SLOTS: MED_SLOTS, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,

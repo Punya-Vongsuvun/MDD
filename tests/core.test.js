@@ -82,10 +82,15 @@ t('med summary counts taken / not taken per dose; daily risk days', () => {
   const risk = C.riskDays([{ type: '9q', date: '2026-12-02', helpCard: true }], '2026-12-01', '2026-12-31', [{ date: '2026-12-02', helpCard: true }, { date: '2026-12-05', helpCard: true }, { date: '2026-12-06', helpCard: false }]);
   assert.deepStrictEqual(risk, [{ date: '2026-12-02', types: ['daily', '9q'] }, { date: '2026-12-05', types: ['daily'] }]);
 });
-t('daily record date = previous day, across month/year', () => {
-  assert.strictEqual(C.dailyRecordDate(Q, '2026-12-07'), '2026-12-06');
-  assert.strictEqual(C.dailyRecordDate(Q, '2027-01-01'), '2026-12-31');
-  assert.strictEqual(C.dailyRecordDate(Q, '2028-03-01'), '2028-02-29');
+t('daily record date = day answered; app day starts 04:00', () => {
+  assert.strictEqual(C.dailyRecordDate(Q, '2026-12-07'), '2026-12-07');
+  const d = (...a) => C.appDay(new Date(...a));
+  assert.strictEqual(d(2026, 11, 24, 0, 0), '2026-12-23');
+  assert.strictEqual(d(2026, 11, 24, 3, 59, 59), '2026-12-23');
+  assert.strictEqual(d(2026, 11, 24, 4, 0), '2026-12-24');
+  assert.strictEqual(d(2026, 11, 24, 23, 59), '2026-12-24');
+  assert.strictEqual(d(2027, 0, 1, 1, 0), '2026-12-31');
+  assert.strictEqual(d(2028, 2, 1, 1, 0), '2028-02-29');
 });
 t('9Q due after 14 days', () => {
   assert.strictEqual(C.next9q(Q, [], '2026-12-07').due, true);
@@ -180,18 +185,18 @@ t('avg7: trailing 7 calendar days, only days with data', () => {
 const dayRow = (date, extra) => { const r = { date, total: 9 }; for (let k = 1; k <= 9; k++) r['d' + k] = 1; return Object.assign(r, extra || {}); };
 const allExtra = Object.fromEntries(Q.instruments.extra.items.map(i => [i.id, 'unknown']));
 t('missingDaily: last 7 days, never before first use', () => {
-  assert.deepStrictEqual(C.missingDaily(Q, [], '2026-12-23', '2026-12-23'), ['2026-12-22']);
+  assert.deepStrictEqual(C.missingDaily(Q, [], '2026-12-23', '2026-12-23'), []); // วันนี้ยังไม่ถือว่าลืม
   assert.deepStrictEqual(C.missingDaily(Q, [dayRow('2026-12-21')], '2026-12-20', '2026-12-23'), ['2026-12-22', '2026-12-20']);
   assert.strictEqual(C.missingDaily(Q, [], '2026-01-01', '2026-12-23').length, 7);
   assert.deepStrictEqual(C.missingDaily(Q, [dayRow('2026-12-31')], '2026-12-30', '2027-01-02'), ['2027-01-01', '2026-12-30']); // ข้ามปี
-  assert.deepStrictEqual(['2026-12-23', '2026-12-22', '2026-12-16', '2026-12-15', 'x'].map(k => C.canFillDaily(Q, k, '2026-12-23')), [false, true, true, false, false]);
+  assert.deepStrictEqual(['2026-12-24', '2026-12-23', '2026-12-22', '2026-12-16', '2026-12-15', 'x'].map(k => C.canFillDaily(Q, k, '2026-12-23')), [false, true, true, true, false, false]);
 });
 t('dailyErrors: range / total / future / hours', () => {
   const e = (r) => C.dailyErrors(Q, r, '2026-12-23');
   assert.deepStrictEqual(e(dayRow('2026-12-22')), []);
   assert.deepStrictEqual(e(dayRow('2026-12-22', { d1: 6, total: 14 })), ['range']);
   assert.deepStrictEqual(e(dayRow('2026-12-22', { total: 12 })), ['total']);
-  assert.deepStrictEqual(e(dayRow('2026-12-23')), ['future']);
+  assert.deepStrictEqual(e(dayRow('2026-12-24')), ['future']);
   assert.deepStrictEqual(e(dayRow('2026-12-22', { extra: { S07: 25 } })), ['hours']);
 });
 t('pending8q: only latest 9Q > 7 without a following 8Q', () => {
@@ -205,17 +210,30 @@ t('pending8q: only latest 9Q > 7 without a following 8Q', () => {
 t('alerts: kinds, count, dismissed, visit, backup', () => {
   const run = (d) => C.alerts(Q, Object.assign({ daily: [], assessments: [] }, d), '2026-12-23');
   const q9 = { id: 1, type: '9q', total: 3, date: '2026-12-20', at: '2026-12-20T01:00Z' };
-  const ok = { daily: [dayRow('2026-12-22', { extra: allExtra })], assessments: [q9], startDate: '2026-12-22' };
+  const ok = { daily: [dayRow('2026-12-23', { extra: allExtra })], assessments: [q9], startDate: '2026-12-23' };
   assert.deepStrictEqual(run(ok), []);
   assert.deepStrictEqual(run(Object.assign({}, ok, { meds: [{ id: 'm' }] })).map(a => a.kind), ['part']);
-  const part = run(Object.assign({}, ok, { daily: [dayRow('2026-12-22')] }));
+  const part = run(Object.assign({}, ok, { daily: [dayRow('2026-12-23')] }));
   assert.strictEqual(part[0].kind, 'part');
-  assert.deepStrictEqual(run(Object.assign({}, ok, { daily: [dayRow('2026-12-22')], off: part[0].off })), []);
+  assert.deepStrictEqual(run(Object.assign({}, ok, { daily: [dayRow('2026-12-23')], off: part[0].off })), []);
   assert.deepStrictEqual(run(Object.assign({}, ok, { visits: ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'] })).map(a => a.days), [0, 1]);
   const old = [dayRow('2026-11-23', { extra: allExtra })].concat(ok.daily);
   assert.deepStrictEqual(run(Object.assign({}, ok, { daily: old, lastBackup: '2026-11-24' })).map(a => a.kind), ['missing']);
   assert.deepStrictEqual(run(Object.assign({}, ok, { daily: old, lastBackup: '2026-11-23' })).map(a => a.kind), ['missing', 'backup']);
   assert.strictEqual(C.alertCount(run({ startDate: '2026-12-01' })), 8); // ลืมกรอก 7 วัน + 9Q
+});
+t('bedtime dose left blank: alert, not counted', () => {
+  const m = (slot, taken) => ({ id: 'a', name: 'A', mg: 1, count: 1, slot, taken });
+  const r = dayRow('2026-12-22', { extra: allExtra, meds: [m('am', true), m('bed', null)] });
+  const q9 = { id: 1, type: '9q', total: 3, date: '2026-12-20', at: '2026-12-20T01:00Z' };
+  assert.deepStrictEqual(C.alerts(Q, { daily: [r], assessments: [q9] }, '2026-12-23'), [{ kind: 'bed', dates: ['2026-12-22'] }]);
+  assert.deepStrictEqual(C.medSummary([r]), [{ name: 'A', mg: 1, count: 1, slot: 'am', taken: 1, notTaken: 0 }]);
+});
+t('daily texts: today / last night', () => {
+  const D = Q.instruments.daily, X = Q.instruments.extra;
+  assert.ok(D.stem.startsWith('วันนี้') && D.nightStem.startsWith('เมื่อคืน'));
+  assert.deepStrictEqual(D.items.concat(X.items).filter(i => i.recall === 'night').map(i => i.id), ['d3', 'S07']);
+  assert.ok(X.items.every(i => i.text === i.sourceText));
 });
 t('meds: slots expand to one row per dose, old clock times kept', () => {
   const cfg = [{ id: 'a', name: 'A', mg: 20, doses: { am: 1, bed: 0.5 } }, { id: 'b', name: 'B', mg: 5, doses: { bed: 2 } }, { id: 'c', name: 'C', mg: 1, count: 1, time: '08:00' }];
