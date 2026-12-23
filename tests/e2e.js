@@ -1,5 +1,5 @@
 // ทดสอบทั้งแอปด้วย Playwright (Chromium) — เสิร์ฟไฟล์ผ่าน route interception ไม่ต้องเปิดเซิร์ฟเวอร์
-// รัน: node tests/e2e.js <โฟลเดอร์เก็บภาพ>
+// รัน: node tests/e2e.js <โฟลเดอร์เก็บภาพ> [ส่วนที่ 1,2,3,3.1,4]
 'use strict';
 const { chromium } = require('playwright');
 const fs = require('fs');
@@ -7,6 +7,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const ORIGIN = 'https://mdd.test';
 const OUT = process.argv[2] || '/tmp';
+const want = (id) => !process.argv[3] || process.argv[3].split(',').includes(id); // เลือกเฉพาะบางส่วนเพื่อรันพร้อมกัน เช่น 1 หรือ 2,3
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
 let fails = 0;
@@ -63,7 +64,7 @@ async function seed(page, daily, assessments, meta) {
   const browser = await chromium.launch();
 
   // ===== 1) Onboarding → หน้าหลัก → รายวัน → 9Q → 8Q =====
-  {
+  if (want('1')) {
     const { ctx, page, errs, external } = await newApp(browser, { time: '2026-12-07T09:00:00' });
     await page.goto(ORIGIN + '/');
     await wait(page, 600);
@@ -270,7 +271,7 @@ async function seed(page, daily, assessments, meta) {
   }
 
   // ===== 2) รายงานรายเดือน: ข้ามปี + เดือนไม่มีข้อมูล + PDF =====
-  {
+  if (want('2')) {
     const { ctx, page, errs } = await newApp(browser, { time: '2026-12-20T09:00:00' });
     await page.goto(ORIGIN + '/'); await wait(page, 500);
     await seed(page,
@@ -393,7 +394,7 @@ async function seed(page, daily, assessments, meta) {
   }
 
   // ===== 3) 9Q ครบ 14 วัน → แจ้งเตือนในแอป =====
-  {
+  if (want('3')) {
     const { ctx, page } = await newApp(browser, { time: '2026-12-20T09:00:00' });
     await page.goto(ORIGIN + '/'); await wait(page, 400);
     await seed(page, [], [{ type: '9q', date: '2026-12-06', at: '2026-12-06T09:00:00Z', total: 3, level: 'none_or_minimal', label: 'x', helpCard: false, severe: false }], { onboarded: true, startDate: '2026-12-01' });
@@ -406,7 +407,7 @@ async function seed(page, daily, assessments, meta) {
   }
 
   // ===== 3.1) วันที่ต้องตอบ 9Q, ติดตามรายวัน/รายสัปดาห์/เลือกช่วงเอง, เปรียบเทียบรอบพบหมอ =====
-  {
+  if (want('3.1')) {
     const { ctx, page, errs } = await newApp(browser, { time: '2026-12-23T09:00:00' });
     await page.goto(ORIGIN + '/'); await wait(page, 400);
     const q9 = (date, total, label) => ({ type: '9q', date, at: date + 'T09:00:00Z', total, level: 'mild', label, helpCard: false, severe: false });
@@ -475,7 +476,7 @@ async function seed(page, daily, assessments, meta) {
   }
 
   // ===== 4) ลดการเคลื่อนไหว =====
-  {
+  if (want('4')) {
     const { ctx, page } = await newApp(browser);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(ORIGIN + '/'); await wait(page, 400);
