@@ -262,6 +262,76 @@
     return { last: last, due: remaining <= 0, remaining: Math.max(0, remaining), every: every, dueDate: addDays(last.date, every) };
   }
 
+  // ---------- รายการแจ้งเตือน (กระดิ่ง) ----------
+  var BACKFILL_DAYS = 7;   // กรอกย้อนหลังได้ 7 วัน (ผู้ใช้ยืนยัน)
+  var BACKUP_EVERY = 30;   // เตือนสำรองข้อมูลทุก 30 วัน
+  // วันที่ยังไม่ได้กรอกแบบรายวัน ใน 7 วันล่าสุด นับจากวันแรกที่ใช้แอป (เมื่อวานนับเสมอ) เรียงใหม่ไปเก่า
+  function missingDaily(Q, daily, startKey, todayKey) {
+    var have = {}, first = startKey || todayKey, last = dailyRecordDate(Q, todayKey), out = [];
+    daily.forEach(function (r) { have[r.date] = true; if (r.date < first) first = r.date; });
+    for (var i = 0; i < BACKFILL_DAYS; i++) {
+      var k = addDays(last, -i);
+      if (!have[k] && (i === 0 || k >= first)) out.push(k);
+    }
+    return out;
+  }
+  function canFillDaily(Q, key, todayKey) {
+    var last = dailyRecordDate(Q, todayKey);
+    return /^\d{4}-\d{2}-\d{2}$/.test(key) && key <= last && key > addDays(last, -BACKFILL_DAYS);
+  }
+  // ข้อมูลรายวันที่ผิดรูปแบบ: คะแนนอยู่นอกช่วง, คะแนนรวมไม่ตรงกับผลบวก, วันที่อยู่ในอนาคต, ชั่วโมงหลับนอก 0–24
+  function dailyErrors(Q, r, todayKey) {
+    var ins = Q.instruments.daily, lo = ins.itemScoreRange[0], hi = ins.itemScoreRange[1], sum = 0, bad = false, out = [];
+    ins.items.forEach(function (it) { var v = r[it.id]; sum += v; if (!(v >= lo && v <= hi && Math.floor(v) === v)) bad = true; });
+    if (bad) out.push('range');
+    if (sum !== r.total) out.push('total');
+    if (r.date > dailyRecordDate(Q, todayKey)) out.push('future');
+    (Q.instruments.extra ? Q.instruments.extra.items : []).forEach(function (it) {
+      var v = r.extra && r.extra[it.id];
+      if (it.kind === 'hours' && typeof v === 'number' && !(v >= 0 && v <= 24)) out.push('hours');
+    });
+    return out;
+  }
+  // 9Q ล่าสุดที่เข้าเงื่อนไขต้องทำ 8Q แต่ยังไม่มี 8Q ตามมา
+  function pending8q(Q, assessments) {
+    var as = assessments.slice().sort(function (a, b) { return a.at < b.at ? -1 : 1; });
+    var last = as.filter(function (a) { return a.type === '9q'; }).pop();
+    if (!last || !needs8q(Q, last.total)) return null;
+    var done = as.some(function (a) { return a.type === '8q' && (a.linkedTo === last.id || a.at > last.at); });
+    return done ? null : last;
+  }
+  // d: { daily, assessments, meds, visits, startDate, lastBackup, off } → ข้อมูลล้วน ข้อความอยู่ใน app.js
+  function alerts(Q, d, todayKey) {
+    var out = [], last = dailyRecordDate(Q, todayKey), off = d.off || [];
+    var p8 = pending8q(Q, d.assessments);
+    if (p8) out.push({ kind: '8q', q9: p8 });
+    d.daily.forEach(function (r) {
+      var e = dailyErrors(Q, r, todayKey);
+      if (e.length) out.push({ kind: 'wrong', date: r.date, errors: e });
+    });
+    var miss = missingDaily(Q, d.daily, d.startDate, todayKey);
+    if (miss.length) out.push({ kind: 'missing', dates: miss });
+    var n9 = next9q(Q, d.assessments, todayKey);
+    if (n9.due) out.push({ kind: '9q', dueDate: n9.dueDate });
+    var X = Q.instruments.extra, part = [];
+    d.daily.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).forEach(function (r) {
+      if (!canFillDaily(Q, r.date, todayKey) || off.indexOf('part:' + r.date) >= 0) return;
+      var left = X ? X.items.filter(function (it) { return !r.extra || r.extra[it.id] === undefined; }).length : 0;
+      var meds = r.date === last && (d.meds || []).length > 0 && !(r.meds && r.meds.length);
+      if (left || meds) part.push({ date: r.date, extra: left, meds: meds });
+    });
+    if (part.length) out.push({ kind: 'part', days: part, off: part.map(function (x) { return 'part:' + x.date; }) });
+    (d.visits || []).forEach(function (v) {
+      var n = diffDays(todayKey, v), key = 'visit:' + v;
+      if ((n === 0 || n === 1) && off.indexOf(key) < 0) out.push({ kind: 'visit', date: v, days: n, off: [key] });
+    });
+    var first = d.daily.map(function (r) { return r.date; }).concat(d.assessments.map(function (a) { return a.date; })).sort()[0];
+    var from = d.lastBackup || first;
+    if (first && diffDays(from, todayKey) >= BACKUP_EVERY) out.push({ kind: 'backup', last: d.lastBackup || null });
+    return out;
+  }
+  function alertCount(list) { return list.reduce(function (n, a) { return n + (a.dates ? a.dates.length : 1); }, 0); }
+
   // วันจันทร์ของสัปดาห์ที่มีวันนั้น (สัปดาห์ = จันทร์–อาทิตย์)
   function weekStart(k) { return addDays(k, -((parseKey(k).getDay() + 6) % 7)); }
 
@@ -311,6 +381,7 @@
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,
     weekStart: weekStart, visitRounds: visitRounds, diff1: diff1, avg7: avg7,
+    missingDaily: missingDaily, canFillDaily: canFillDaily, dailyErrors: dailyErrors, pending8q: pending8q, alerts: alerts, alertCount: alertCount,
     BACKUP_FORMAT: BACKUP_FORMAT, validateBackup: validateBackup
   };
 });

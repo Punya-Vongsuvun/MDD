@@ -54,6 +54,28 @@ body.has-tabs #view { padding-bottom: calc(var(--sab) + var(--tab-h) + 28px); }
 }
 .help-fab::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
 
+/* กระดิ่งแจ้งเตือน (หน้าที่มีแถบเมนู) */
+.bell {
+  position: fixed; z-index: 30; display: none; align-items: center; justify-content: center;
+  top: calc(var(--sat) + 10px); right: calc(var(--sar) + 236px);
+  width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  background: #fff; color: var(--ink); box-shadow: 0 2px 10px rgba(0, 0, 0, .08); cursor: pointer;
+}
+body.has-tabs .bell { display: inline-flex; }
+.bell-n {
+  position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px;
+  background: var(--danger); color: #fff; font-size: 12px; font-weight: 800; line-height: 20px; text-align: center;
+}
+.bell-n[hidden] { display: none; }
+.al { border-radius: 22px; padding: 14px 16px; margin-top: 12px; text-align: left; }
+.al-red { background: #fdecef; } .al-amber { background: #fff4dc; } .al-blue { background: #eaf3fd; }
+.al-tag { display: inline-block; font-size: 12px; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: #fff; margin-bottom: 6px; }
+.al-red .al-tag { color: #b32b43; } .al-amber .al-tag { color: #8a5a00; } .al-blue .al-tag { color: #205f9e; }
+.al .muted { color: #5d5d67; }
+.al-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.al-go { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 999px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+.al-off { min-height: 44px; padding: 8px 10px; border: 0; background: none; color: #5d5d67; font-size: 14px; cursor: pointer; }
+
 /* ตัวอักษร */
 h1 { font-size: 32px; line-height: 1.22; margin: 8px 0 6px; font-weight: 800; letter-spacing: -.01em; }
 h2 { font-size: 21px; line-height: 1.3; margin: 0 0 4px; font-weight: 800; }
@@ -135,6 +157,26 @@ body.has-tabs .tabbar { display: flex; }
 /* หน้าหลัก */
 .cluster { position: relative; height: 206px; margin-top: 14px; }
 .cluster .jelly { position: absolute; }
+/* หน้าหลักแบบกระชับ: เห็นครบในจอเดียว เยลลี่เกาะขอบบนการ์ด */
+body.at-home #view { padding-top: calc(var(--sat) + 8px); padding-bottom: calc(var(--sab) + var(--tab-h) + 10px); }
+.home h1 { font-size: 30px; margin: 0; }
+.home .card { padding: 13px 18px; margin-top: 0; }
+.home .card h2 { font-size: 19px; }
+.home .btn { min-height: 48px; margin-top: 8px; padding: 8px 18px; }
+.hslot { position: relative; margin-top: 58px; }
+.perch { position: absolute; right: 10px; top: -59px; display: flex; gap: 2px; z-index: 1; }
+.perch i { display: block; width: 80px; height: 80px; }
+.hrow { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.hrow .btn { width: auto; margin: 0 0 0 auto; }
+.home .big-num { font-size: 32px; }
+.hdue { margin: 4px 0 0; font-size: 15px; }
+.score3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 4px; }
+.score3 > div + div { border-left: 1px solid rgba(17, 17, 20, .08); padding-left: 10px; }
+.score3 span { display: block; }
+.score3 .sc { font-size: 24px; font-weight: 800; line-height: 1.2; }
+.score3 .sc small { font-size: 13px; color: var(--muted); }
+.score3 .sub { font-size: 11.5px; line-height: 1.4; }
+body.at-home .disclaimer { margin: 10px 0 0; font-size: 12px; }
 .due-banner { background: linear-gradient(90deg, #eaffd5, #d4f8e6); }
 .kv { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 12px 0; }
 .kv + .kv { border-top: 1px solid var(--line); }
@@ -162,6 +204,7 @@ body.has-tabs .tabbar { display: flex; }
   flex: 0 0 34px; height: 34px; border-radius: 50%; background: #f0f0f3;
   display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 800;
 }
+.opt small { display: block; font-size: 14px; font-weight: 400; color: #6b6b75; line-height: 1.4; margin-top: 1px; }
 .opt[aria-pressed="true"] { border-color: var(--ink); }
 .opt[aria-pressed="true"] .n { background: var(--ink); color: #fff; }
 .opt:active { transform: scale(.99); }
@@ -218,7 +261,7 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 @page { size: A4; margin: 14mm; }
 @media print {
   body { background: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .help-fab, .tabbar, .deco-layer, .no-print, .sheet-backdrop { display: none !important; }
+  .help-fab, .bell, .tabbar, .deco-layer, .no-print, .sheet-backdrop { display: none !important; }
   #view { max-width: none; padding: 0 !important; }
   .card { border: 1px solid #ddd; break-inside: avoid; margin-top: 10px; padding: 14px; border-radius: 12px; }
   .chart-box { height: 60mm; }

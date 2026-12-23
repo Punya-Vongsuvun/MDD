@@ -177,4 +177,44 @@ t('avg7: trailing 7 calendar days, only days with data', () => {
   const r = C.avg7([{ date: '2026-12-01', v: 4 }, { date: '2026-12-02', v: 2 }, { date: '2026-12-07', v: 0 }, { date: '2026-12-08', v: 1 }, { date: '2026-12-20', v: 3 }]);
   assert.deepStrictEqual(r.map(p => p.v), [4, 3, 2, 1, 3]); // 8 ธ.ค. = เฉลี่ยของวันที่ 2, 7, 8 (ไม่รวมวันที่ 1)
 });
+const dayRow = (date, extra) => { const r = { date, total: 9 }; for (let k = 1; k <= 9; k++) r['d' + k] = 1; return Object.assign(r, extra || {}); };
+const allExtra = Object.fromEntries(Q.instruments.extra.items.map(i => [i.id, 'unknown']));
+t('missingDaily: last 7 days, never before first use', () => {
+  assert.deepStrictEqual(C.missingDaily(Q, [], '2026-12-23', '2026-12-23'), ['2026-12-22']);
+  assert.deepStrictEqual(C.missingDaily(Q, [dayRow('2026-12-21')], '2026-12-20', '2026-12-23'), ['2026-12-22', '2026-12-20']);
+  assert.strictEqual(C.missingDaily(Q, [], '2026-01-01', '2026-12-23').length, 7);
+  assert.deepStrictEqual(C.missingDaily(Q, [dayRow('2026-12-31')], '2026-12-30', '2027-01-02'), ['2027-01-01', '2026-12-30']); // ข้ามปี
+  assert.deepStrictEqual(['2026-12-23', '2026-12-22', '2026-12-16', '2026-12-15', 'x'].map(k => C.canFillDaily(Q, k, '2026-12-23')), [false, true, true, false, false]);
+});
+t('dailyErrors: range / total / future / hours', () => {
+  const e = (r) => C.dailyErrors(Q, r, '2026-12-23');
+  assert.deepStrictEqual(e(dayRow('2026-12-22')), []);
+  assert.deepStrictEqual(e(dayRow('2026-12-22', { d1: 6, total: 14 })), ['range']);
+  assert.deepStrictEqual(e(dayRow('2026-12-22', { total: 12 })), ['total']);
+  assert.deepStrictEqual(e(dayRow('2026-12-23')), ['future']);
+  assert.deepStrictEqual(e(dayRow('2026-12-22', { extra: { S07: 25 } })), ['hours']);
+});
+t('pending8q: only latest 9Q > 7 without a following 8Q', () => {
+  const n = (id, total, at) => ({ id, type: '9q', total, at, date: at.slice(0, 10) });
+  assert.strictEqual(C.pending8q(Q, []), null);
+  assert.strictEqual(C.pending8q(Q, [n(1, 7, '2026-12-01T01:00Z')]), null);
+  assert.strictEqual(C.pending8q(Q, [n(1, 8, '2026-12-01T01:00Z')]).id, 1);
+  assert.strictEqual(C.pending8q(Q, [n(1, 8, '2026-12-01T01:00Z'), { type: '8q', linkedTo: 1, total: 0, at: '2026-12-01T01:05Z', date: '2026-12-01' }]), null);
+  assert.strictEqual(C.pending8q(Q, [n(1, 8, '2026-12-01T01:00Z'), n(2, 3, '2026-12-15T01:00Z')]), null);
+});
+t('alerts: kinds, count, dismissed, visit, backup', () => {
+  const run = (d) => C.alerts(Q, Object.assign({ daily: [], assessments: [] }, d), '2026-12-23');
+  const q9 = { id: 1, type: '9q', total: 3, date: '2026-12-20', at: '2026-12-20T01:00Z' };
+  const ok = { daily: [dayRow('2026-12-22', { extra: allExtra })], assessments: [q9], startDate: '2026-12-22' };
+  assert.deepStrictEqual(run(ok), []);
+  assert.deepStrictEqual(run(Object.assign({}, ok, { meds: [{ id: 'm' }] })).map(a => a.kind), ['part']);
+  const part = run(Object.assign({}, ok, { daily: [dayRow('2026-12-22')] }));
+  assert.strictEqual(part[0].kind, 'part');
+  assert.deepStrictEqual(run(Object.assign({}, ok, { daily: [dayRow('2026-12-22')], off: part[0].off })), []);
+  assert.deepStrictEqual(run(Object.assign({}, ok, { visits: ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'] })).map(a => a.days), [0, 1]);
+  const old = [dayRow('2026-11-23', { extra: allExtra })].concat(ok.daily);
+  assert.deepStrictEqual(run(Object.assign({}, ok, { daily: old, lastBackup: '2026-11-24' })).map(a => a.kind), ['missing']);
+  assert.deepStrictEqual(run(Object.assign({}, ok, { daily: old, lastBackup: '2026-11-23' })).map(a => a.kind), ['missing', 'backup']);
+  assert.strictEqual(C.alertCount(run({ startDate: '2026-12-01' })), 8); // ลืมกรอก 7 วัน + 9Q
+});
 console.log(pass + ' tests passed');
