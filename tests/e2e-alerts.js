@@ -138,8 +138,8 @@ async function retina(browser) {
   const { ctx, page } = await newApp(browser, { time: '2026-12-23T09:00:00', dpr: 3 });
   await page.goto(ORIGIN + '/'); await wait(page, 400);
   await seed(page, [], [], { onboarded: true, startDate: '2026-12-22' });
-  for (const h of ['home', 'track', 'quiz/daily']) {
-    await page.goto(ORIGIN + '/#/' + h); await wait(page, 1200);
+  for (const [h, sel] of [['home', '#homeCluster .j-canvas'], ['track', '.title-jelly .j-canvas'], ['quiz/daily', '#quizRoot .j-canvas']]) {
+    await page.goto(ORIGIN + '/#/' + h); await page.locator(sel).first().waitFor({ state: 'attached' }); await wait(page, 1200);
     const c = await page.evaluate(() => [...document.querySelectorAll('.j-canvas')].map(x => x.width + 'x' + x.height));
     ok(c.length > 0 && c.every(x => x.split('x')[0] === x.split('x')[1]), '3x screen: jelly canvases square on ' + h + ' ' + [...new Set(c)]);
   }
