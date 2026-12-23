@@ -250,9 +250,10 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .list-link { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 64px; text-decoration: none; }
 .list-link + .list-link { border-top: 1px solid var(--line); }
 .chev { color: var(--muted); font-size: 22px; }
-.field { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.field { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
 .field label { font-size: 13px; color: var(--muted); }
 .field input { min-height: 48px; border-radius: 14px; border: 1px solid #dcdce2; background: #fff; padding: 8px 12px; font-size: 16px; width: 100%; }
+.field input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; } /* iOS: ช่องวันที่กว้างเกินกรอบ */
 .fields { display: flex; gap: 10px; }
 .cmp-better { color: #1f8a5a; } .cmp-worse { color: var(--danger); }
 .print-only { display: none; }
@@ -314,6 +315,12 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .med-form { flex-wrap: wrap; margin: 12px 0 4px; }
 .med-form .field { flex: 1 1 45%; }
 .med-card .med-name { font-weight: 800; font-size: 19px; }
+[data-slot] { margin-top: 8px; }
+.med-dose { margin-top: 12px; }
+.med-dose + .med-dose { border-top: 1px solid var(--line); padding-top: 12px; }
+.med-line b { font-size: 17px; }
+.med-dose .med-seg { margin-top: 8px; }
+.med-edit .fields + .fields { margin-top: 10px; }
 .med-seg { display: flex; gap: 10px; margin-top: 12px; }
 .med-seg .opt { flex: 1; justify-content: center; min-height: 58px; font-weight: 700; }
 .med-edit { margin-top: 10px; }

@@ -55,12 +55,28 @@
   }
 
   // สรุปการกินยา: นับวันที่ติ๊ก "กินแล้ว"/"ไม่ได้กิน" แยกตามชื่อยา ขนาด จำนวน เวลา (แสดงเฉพาะตัวเลข)
+  // ช่วงกินยา (ผู้ใช้กำหนด): am = เช้า, bed = ก่อนนอน; ข้อมูลเดิมที่ใส่เป็นนาฬิกาเก็บใน time ตามเดิม
+  var MED_SLOTS = ['am', 'bed'];
+  // รายการยาในตั้งค่า → 1 แถวต่อ 1 ช่วง สำหรับติ๊กในแบบรายวัน
+  function medRows(meds) {
+    var out = [];
+    (meds || []).forEach(function (m) {
+      if (!m.doses) { out.push({ id: m.id, name: m.name, mg: m.mg, count: m.count, time: m.time }); return; }
+      MED_SLOTS.forEach(function (k) { if (m.doses[k] > 0) out.push({ id: m.id, name: m.name, mg: m.mg, count: m.doses[k], slot: k }); });
+    });
+    return out;
+  }
+  function medKey(m) { return [m.name, m.mg, m.count, m.slot || '', m.time || ''].join('|'); }
   function medSummary(dailyRows) {
     var map = {}, order = [];
     dailyRows.forEach(function (r) {
       (r.meds || []).forEach(function (m) {
-        var k = [m.name, m.mg, m.count, m.time].join('|');
-        if (!map[k]) { map[k] = { name: m.name, mg: m.mg, count: m.count, time: m.time, taken: 0, notTaken: 0 }; order.push(k); }
+        var k = medKey(m);
+        if (!map[k]) {
+          map[k] = { name: m.name, mg: m.mg, count: m.count };
+          if (m.slot) map[k].slot = m.slot; else map[k].time = m.time;
+          map[k].taken = 0; map[k].notTaken = 0; order.push(k);
+        }
         if (m.taken) map[k].taken++; else map[k].notTaken++;
       });
     });
@@ -376,7 +392,7 @@
   return {
     pad: pad, dateKey: dateKey, parseKey: parseKey, addDays: addDays, diffDays: diffDays,
     monthKey: monthKey, addMonths: addMonths, daysInMonth: daysInMonth, monthRange: monthRange,
-    dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
+    dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, medRows: medRows, medKey: medKey, MED_SLOTS: MED_SLOTS, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,

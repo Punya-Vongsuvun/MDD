@@ -217,4 +217,14 @@ t('alerts: kinds, count, dismissed, visit, backup', () => {
   assert.deepStrictEqual(run(Object.assign({}, ok, { daily: old, lastBackup: '2026-11-23' })).map(a => a.kind), ['missing', 'backup']);
   assert.strictEqual(C.alertCount(run({ startDate: '2026-12-01' })), 8); // ลืมกรอก 7 วัน + 9Q
 });
+t('meds: slots expand to one row per dose, old clock times kept', () => {
+  const cfg = [{ id: 'a', name: 'A', mg: 20, doses: { am: 1, bed: 0.5 } }, { id: 'b', name: 'B', mg: 5, doses: { bed: 2 } }, { id: 'c', name: 'C', mg: 1, count: 1, time: '08:00' }];
+  const rows = C.medRows(cfg);
+  assert.deepStrictEqual(rows, [{ id: 'a', name: 'A', mg: 20, count: 1, slot: 'am' }, { id: 'a', name: 'A', mg: 20, count: 0.5, slot: 'bed' },
+    { id: 'b', name: 'B', mg: 5, count: 2, slot: 'bed' }, { id: 'c', name: 'C', mg: 1, count: 1, time: '08:00' }]);
+  assert.deepStrictEqual(C.medRows([]), []);
+  const day = (a, b) => ({ meds: [{ id: 'a', name: 'A', mg: 20, count: 1, slot: 'am', taken: a }, { id: 'a', name: 'A', mg: 20, count: 1, slot: 'bed', taken: b }] });
+  assert.deepStrictEqual(C.medSummary([day(true, false), day(true, true)]), [
+    { name: 'A', mg: 20, count: 1, slot: 'am', taken: 2, notTaken: 0 }, { name: 'A', mg: 20, count: 1, slot: 'bed', taken: 1, notTaken: 1 }]);
+});
 console.log(pass + ' tests passed');
