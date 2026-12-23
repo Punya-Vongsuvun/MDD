@@ -131,6 +131,14 @@
     }
     return { n: n, mean: mean, sd: sd, min: Math.min.apply(null, ys), max: Math.max.apply(null, ys), slope: slope };
   }
+  // ค่าเฉลี่ย 7 วันย้อนหลัง (วันนั้น + 6 วันก่อนหน้า) เฉพาะวันที่มีข้อมูล; points: [{date, v}] เรียงตามวันที่
+  function avg7(points) {
+    return points.map(function (p) {
+      var from = addDays(p.date, -6), s = 0, n = 0;
+      points.forEach(function (q) { if (q.date >= from && q.date <= p.date) { s += q.v; n++; } });
+      return { date: p.date, v: s / n };
+    });
+  }
   function round1(v) { return v === null || v === undefined ? null : Math.round(v * 10) / 10; }
 
   // เทียบตัวเลข: คะแนนต่ำกว่า = ดีขึ้น (ทุกแบบในแอปนี้ คะแนนสูง = อาการมาก)
@@ -302,7 +310,7 @@
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,
-    weekStart: weekStart, visitRounds: visitRounds, diff1: diff1,
+    weekStart: weekStart, visitRounds: visitRounds, diff1: diff1, avg7: avg7,
     BACKUP_FORMAT: BACKUP_FORMAT, validateBackup: validateBackup
   };
 });

@@ -3,36 +3,84 @@
    ทำงานแบบ synchronous ทั้งหมด เพื่อให้เรียก navigator.share ได้ทันทีหลังผู้ใช้กดปุ่ม */
 (function (global) {
   'use strict';
-  var PT_W = 595.28, PT_H = 841.89, PT_M = 39.69;         // A4, ขอบ 14 มม.
-  var W = 718, H = Math.floor(W * (PT_H - 2 * PT_M) / (PT_W - 2 * PT_M)); // พื้นที่เนื้อหาต่อหน้า (px)
+  var PT_W = 595.28, PT_H = 841.89, PT_M = 22.68;         // A4, ขอบ 8 มม.
+  var W = 760, H = Math.floor(W * (PT_H - 2 * PT_M) / (PT_W - 2 * PT_M)); // พื้นที่เนื้อหาต่อหน้า (px)
   var SCALE = 2.2;
+  var CH_MIN = 135, CH_MAX = 300;                          // ความสูงกราฟ: ยืดให้เต็มหน้า
 
   function cloneForA4(root) {
-    var src = root.querySelectorAll('canvas'), box = root.cloneNode(true);
-    var pics = Array.prototype.slice.call(box.querySelectorAll('canvas'));
-    pics.forEach(function (c, i) { c.__src = src[i]; });
+    var box = root.cloneNode(true);
     box.removeAttribute('id'); box.className = 'pdf-root'; box.setAttribute('aria-hidden', 'true');
-    box.querySelectorAll('.no-print, .title-jelly, .print-img').forEach(function (e) { e.remove(); });
+    box.querySelectorAll('.no-print, .title-jelly').forEach(function (e) { e.remove(); });
     box.querySelectorAll('[id]').forEach(function (e) { e.removeAttribute('id'); });
     box.style.width = W + 'px';
     document.body.appendChild(box);
     return box;
   }
 
-  // ตำแหน่งที่แบ่งหน้าได้: ไม่ตัดกลางการ์ด ยกเว้นการ์ดที่ยาวกว่าหนึ่งหน้า ให้แบ่งระหว่างแถวตาราง
-  function pageBreaks(box, top) {
-    var units = [];
-    (function walk(el) {
-      Array.prototype.forEach.call(el.children, function (c) {
-        var r = c.getBoundingClientRect(); if (!r.height) return;
-        if (r.height > H && c.children.length) { walk(c); return; }
-        units.push({ top: r.top - top, bottom: r.bottom - top });
+  // จัดการ์ดลงหน้าทีละแถว (.subs) ต่อกันเท่าที่พอดี กลุ่มที่ข้ามหน้าขึ้นหัวกลุ่มซ้ำ "(ต่อ)" แล้วขยายกราฟให้เต็มหน้า
+  // คืน [{el, from, to}] — แถวที่ยาวกว่าหนึ่งหน้าจะถูกแบ่งระหว่างแถวตาราง
+  function layout(box) {
+    var arr = function (l) { return Array.prototype.slice.call(l); };
+    var head = arr(box.querySelectorAll('.title-row, .rep-meta')), groups = arr(box.querySelectorAll('.grp'));
+    box.textContent = '';
+    var pages = [], cur = null;
+    var newPage = function () { cur = document.createElement('div'); cur.className = 'pdf-page'; box.appendChild(cur); pages.push(cur); setCh(cur, CH_MIN); };
+    var setCh = function (pg, v) { pg.style.setProperty('--ch', v + 'px'); };
+    var tall = function (pg) { return pg.getBoundingClientRect().height; };
+    newPage();
+    head.forEach(function (e) { cur.appendChild(e); });
+    groups.forEach(function (g) {
+      var title = g.querySelector('.grp-h'), rows = arr(g.querySelectorAll('.subs')), shell = null;
+      var open = function (cont) {
+        shell = document.createElement('section'); shell.className = g.className;
+        var t = title.cloneNode(true); if (cont) t.querySelector('.grp-t').textContent += ' (ต่อ)';
+        shell.appendChild(t); cur.appendChild(shell);
+      };
+      open(false);
+      rows.forEach(function (r, i) {
+        shell.appendChild(r);
+        if (tall(cur) <= H || (cur.children.length === 1 && shell.children.length === 2)) return;
+        shell.removeChild(r);
+        if (shell.children.length === 1) shell.remove();   // ไม่ทิ้งหัวกลุ่มไว้ท้ายหน้าโดยไม่มีเนื้อหา
+        newPage(); open(i > 0); shell.appendChild(r);
       });
-    })(box);
+    });
+    var out = [];
+    pages.forEach(function (pg) {
+      if (tall(pg) > H) {
+        setCh(pg, 190);
+        pageBreaks(pg).forEach(function (b) { out.push({ el: pg, from: b[0], to: b[1] }); });
+        return;
+      }
+      var lo = CH_MIN, hi = CH_MAX;
+      while (hi - lo > 1) { var mid = Math.floor((lo + hi) / 2); setCh(pg, mid); if (tall(pg) <= H) lo = mid; else hi = mid; }
+      setCh(pg, lo);
+      out.push({ el: pg, from: 0, to: tall(pg) });
+    });
+    return out;
+  }
+  // แถบแนวนอนที่ห้ามตัดกลาง: กล่องที่อยู่ข้างกันนับเป็นแถบเดียว, แถบที่สูงกว่าหน้าจะแยกย่อยลงไป
+  function bands(els, top) {
+    var items = els.map(function (e) { var r = e.getBoundingClientRect(); return { e: e, t: r.top - top, b: r.bottom - top }; })
+      .filter(function (x) { return x.b > x.t; }).sort(function (a, b) { return a.t - b.t; });
+    var rows = [], out = [];
+    items.forEach(function (x) {
+      var l = rows[rows.length - 1];
+      if (l && x.t < l.b - 1) { l.b = Math.max(l.b, x.b); l.els.push(x.e); } else rows.push({ t: x.t, b: x.b, els: [x.e] });
+    });
+    rows.forEach(function (r) {
+      var kids = [];
+      if (r.b - r.t > H) r.els.forEach(function (e) { kids = kids.concat(Array.prototype.slice.call(e.children)); });
+      if (kids.length) out = out.concat(bands(kids, top)); else out.push(r);
+    });
+    return out;
+  }
+  function pageBreaks(pg) {
     var pages = [], start = 0, end = 0;
-    units.forEach(function (u) {
-      if (u.bottom - start > H && end > start) { pages.push([start, end]); start = u.top; }
-      end = Math.max(end, u.bottom);
+    bands(Array.prototype.slice.call(pg.children), pg.getBoundingClientRect().top).forEach(function (u) {
+      if (u.b - start > H && end > start) { pages.push([start, end]); start = u.t; }
+      end = Math.max(end, u.b);
     });
     pages.push([start, end + 1]);
     return pages;
@@ -76,11 +124,7 @@
       if (bt) { ctx.fillStyle = cs.borderTopColor; ctx.fillRect(x, y, r.width, bt); }
       if (bb) { ctx.fillStyle = cs.borderBottomColor; ctx.fillRect(x, y + r.height - bb, r.width, bb); }
     }
-    if (el.__src) { // กราฟ: คงสัดส่วนเดิม อยู่กลางกรอบ
-      var c = el.__src, b = el.parentNode.getBoundingClientRect(), k = Math.min(b.width / c.width, b.height / c.height);
-      if (c.width && c.height) ctx.drawImage(c, b.left - ox + (b.width - c.width * k) / 2, b.top - oy, c.width * k, c.height * k);
-      return;
-    }
+    if (el.tagName === 'CANVAS') { if (el.width && el.height) ctx.drawImage(el, x, y, r.width, r.height); return; }
     Array.prototype.forEach.call(el.childNodes, function (n) {
       if (n.nodeType === 3) drawText(ctx, n, cs, ox, oy, lo, hi);
       else if (n.nodeType === 1) drawEl(ctx, n, ox, oy, lo, hi);
@@ -111,21 +155,30 @@
     return out;
   }
 
-  function make(root, name) {
-    var box = cloneForA4(root);
+  // sets: [{id, draw(canvas, opts)}] — วาดกราฟใหม่ตามขนาดในหน้า A4 (ไม่ใช้ภาพจากจอ)
+  function make(root, name, sets) {
+    var box = cloneForA4(root), made = [];
     try {
-      var b = box.getBoundingClientRect(), cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+      var pages = layout(box), cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+      (sets || []).forEach(function (s) {
+        var c = box.querySelector('canvas[data-chart="' + s.id + '"]'); if (!c) return;
+        var r = c.parentNode.getBoundingClientRect(), n = document.createElement('canvas');
+        n.width = Math.floor(r.width); n.height = Math.floor(r.height);
+        c.parentNode.replaceChild(n, c);
+        made.push(s.draw(n, { animation: false, fixed: SCALE }));
+      });
       cv.width = Math.round(W * SCALE);
-      var images = pageBreaks(box, b.top).map(function (pg) {
-        cv.height = Math.ceil((pg[1] - pg[0]) * SCALE);   // ตั้งขนาดใหม่ = ล้างภาพเดิม
+      var images = pages.map(function (pg) {
+        var b = pg.el.getBoundingClientRect();
+        cv.height = Math.ceil((pg.to - pg.from) * SCALE);   // ตั้งขนาดใหม่ = ล้างภาพเดิม
         ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
-        ctx.setTransform(SCALE, 0, 0, SCALE, 0, -pg[0] * SCALE);
-        drawEl(ctx, box, b.left, b.top, pg[0], pg[1]);
+        ctx.setTransform(SCALE, 0, 0, SCALE, 0, -pg.from * SCALE);
+        drawEl(ctx, pg.el, b.left, b.top, pg.from, pg.to);
         return { bin: atob(cv.toDataURL('image/jpeg', 0.9).split(',')[1]), w: cv.width, h: cv.height };
       });
       cv.width = cv.height = 0; // คืนหน่วยความจำ (Safari)
       return new File([buildPdf(images)], name, { type: 'application/pdf' });
-    } finally { box.remove(); }
+    } finally { made.forEach(function (c) { c.destroy(); }); box.remove(); }
   }
 
   global.MddPdf = { make: make };

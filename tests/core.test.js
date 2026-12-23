@@ -173,4 +173,8 @@ t('next9q dueDate, weekStart, visitRounds, diff1', () => {
   assert.strictEqual(C.diff1(5, 5.04), 0);
   assert.strictEqual(C.diff1(null, 5), null);
 });
+t('avg7: trailing 7 calendar days, only days with data', () => {
+  const r = C.avg7([{ date: '2026-12-01', v: 4 }, { date: '2026-12-02', v: 2 }, { date: '2026-12-07', v: 0 }, { date: '2026-12-08', v: 1 }, { date: '2026-12-20', v: 3 }]);
+  assert.deepStrictEqual(r.map(p => p.v), [4, 3, 2, 1, 3]); // 8 ธ.ค. = เฉลี่ยของวันที่ 2, 7, 8 (ไม่รวมวันที่ 1)
+});
 console.log(pass + ' tests passed');

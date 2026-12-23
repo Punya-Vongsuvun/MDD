@@ -310,12 +310,6 @@ async function seed(page, daily, assessments, meta) {
     await page.goto(ORIGIN + '/#/monthly/2026-10'); await wait(page, 700);
     ok((await page.textContent('#view')).includes('0 / 31 วัน'), 'empty month detail renders');
     await page.goto(ORIGIN + '/#/monthly/2026-12'); await wait(page, 900);
-    await page.evaluate(() => Charts.freezeForPrint(document.getElementById('view')));
-    await page.emulateMedia({ media: 'print' });
-    const pdf = await page.pdf({ preferCSSPageSize: true });
-    fs.writeFileSync(OUT + '/monthly-2026-12.pdf', pdf);
-    await page.emulateMedia({ media: 'screen' });
-    ok(pdf.length > 10000, 'monthly PDF generated (' + pdf.length + ' bytes)');
 
     // สรุปให้แพทย์
     await page.goto(ORIGIN + '/#/doctor'); await wait(page, 600);
@@ -329,13 +323,12 @@ async function seed(page, daily, assessments, meta) {
     ok(await page.locator('#dOut table.t tr').count() >= 8, 'doctor score table rows');
     await page.screenshot({ path: OUT + '/14-doctor.png', fullPage: true });
     await noOverflow(page, 'doctor');
-    await page.evaluate(() => Charts.freezeForPrint(document.getElementById('view')));
-    await page.emulateMedia({ media: 'print' });
-    const pdf2 = await page.pdf({ preferCSSPageSize: true });
-    fs.writeFileSync(OUT + '/doctor.pdf', pdf2);
-    ok(pdf2.length > 10000, 'doctor PDF generated (' + pdf2.length + ' bytes)');
-    await page.emulateMedia({ media: 'screen' });
 
+    ok(JSON.stringify(await page.locator('#dOut .grp-t').allTextContents()) === JSON.stringify(['ภาพรวม', 'แบบประเมิน', 'บันทึกประจำวัน', 'ภาคผนวก']), 'report: 4 main groups');
+    const subs = (await page.locator('#dOut .sub h3').allTextContents()).map((x) => x.split(' ')[0]);
+    ok(['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '3.5', '4.1', '4.2'].every((n) => subs.includes(n)), 'report: all sub-groups numbered');
+    ok((await page.textContent('#dOut .how')).includes('คะแนนน้อย = อาการน้อย (ดีกว่า)'), 'report: how to read scores in summary table');
+    ok(dt.includes('Torous J et al.') && dt.includes('ไม่ใช่แบบประเมินมาตรฐาน') && dt.includes('แอปนี้ใช้ติดตามอาการ'), 'report: sources, notice and disclaimer kept');
     // ปุ่มบันทึกเป็น PDF: แอปสร้างไฟล์เอง (ไม่ใช้ window.print)
     const isPdf = (b) => b.slice(0, 5).toString('latin1') === '%PDF-' && b.slice(-6).toString('latin1') === '%%EOF\n';
     await page.evaluate(() => { window.__print = 0; window.print = () => { window.__print++; }; Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true }); });
