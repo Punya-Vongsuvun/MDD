@@ -257,4 +257,10 @@ t('notes and questions: share flag, merge edits, open list, visit alert count', 
   const v = C.alerts(Q, { daily: [], assessments: [], visits: ['2026-12-03'], questions: m }, '2026-12-02').filter(a => a.kind === 'visit')[0];
   assert.strictEqual(v.asks, 2);
 });
+t('meds: actual time is optional, never splits the day counts', () => {
+  const m = (taken, at) => Object.assign({ id: 'a', name: 'A', mg: 20, count: 1, slot: 'am', taken }, at ? { at } : {});
+  const rows = [{ date: '2026-12-03', meds: [m(true, '08:15')] }, { date: '2026-12-01', meds: [m(true, '09:00')] }, { date: '2026-12-02', meds: [m(true)] }, { date: '2026-12-04', meds: [m(false)] }, { date: '2026-12-05' }];
+  assert.deepStrictEqual(C.medSummary(rows), [{ name: 'A', mg: 20, count: 1, slot: 'am', taken: 3, notTaken: 1 }]);
+  assert.deepStrictEqual(C.medTimes(rows).map(x => [x.date, x.items[0].at]), [['2026-12-01', '09:00'], ['2026-12-03', '08:15']]);
+});
 console.log(pass + ' tests passed');

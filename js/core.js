@@ -88,6 +88,13 @@
     return order.map(function (k) { return map[k]; });
   }
 
+  // เวลาที่กินจริง (meds[].at = 'HH:MM' ไม่บังคับ): เฉพาะวันที่ติ๊กกินแล้วและใส่เวลาไว้ เรียงตามวันที่
+  function medTimes(dailyRows) {
+    return dailyRows.map(function (r) {
+      return { date: r.date, items: (r.meds || []).filter(function (m) { return m.taken === true && m.at; }) };
+    }).filter(function (x) { return x.items.length; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  }
+
   function score9q(Q, ans) {
     var ins = Q.instruments['9q'], valid = ins.options.map(function (o) { return o.score; });
     var total = 0;
@@ -428,7 +435,7 @@
   return {
     pad: pad, dateKey: dateKey, parseKey: parseKey, addDays: addDays, diffDays: diffDays,
     monthKey: monthKey, addMonths: addMonths, daysInMonth: daysInMonth, monthRange: monthRange,
-    appDay: appDay, dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, medRows: medRows, medKey: medKey, MED_SLOTS: MED_SLOTS, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
+    appDay: appDay, dailyRecordDate: dailyRecordDate, band: band, isCurrentDaily: isCurrentDaily, medSummary: medSummary, medTimes: medTimes, medRows: medRows, medKey: medKey, MED_SLOTS: MED_SLOTS, extraSummary: extraSummary, BACKUP_VERSION: BACKUP_VERSION,
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,

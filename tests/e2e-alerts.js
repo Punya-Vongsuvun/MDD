@@ -230,20 +230,41 @@ async function todayFlow(browser) {
   ok((await page.locator('.ex-card[data-id="S07"]').textContent()).includes('เมื่อคืน (คืนวันที่ 22'), 'sleep hours: last night');
   await page.locator('#exNext').click(); await page.locator('#medSave').waitFor();
   ok(await page.locator('#medSave').isDisabled(), 'meds: morning dose still required');
-  await page.locator('.med-dose').nth(0).locator('[data-t="1"]').click(); await noOverflow(page, 'med step (bedtime later)');
+  const t0 = page.locator('.med-dose').nth(0), at0 = t0.locator('input[type="time"]');
+  ok(!(await at0.isVisible()), 'med time: hidden until ticked "กินแล้ว"');
+  await t0.locator('[data-t="1"]').click();
+  ok(await at0.isVisible() && await at0.inputValue() === '' && await page.locator('#medSave').isEnabled(), 'med time: empty and optional');
+  await at0.fill('08:15'); await t0.locator('[data-t="0"]').click(); ok(!(await at0.isVisible()), 'med time: hidden when not taken');
+  await t0.locator('[data-t="1"]').click(); await noOverflow(page, 'med step (bedtime later)');
   await page.screenshot({ path: OUT + '/t3-meds.png' });
   await page.locator('#medSave').click(); await page.locator('#nSave').click(); await page.waitForURL('**/#/result', { timeout: 8000 }); await page.locator('#resCluster').waitFor();
   ok((await page.textContent('#view')).includes('ยังไม่ได้ติ๊ก'), 'result: bedtime dose pending');
   const r = await page.evaluate(() => DB.get('daily', '2026-12-23'));
   ok(r && r.total === 11 && !r.backfill && JSON.stringify(r.meds.map(m => m.taken)) === '[true,null]', 'saved to the day the quiz started ' + JSON.stringify(r && r.meds));
+  ok(r.meds[0].at === '08:15' && !('at' in r.meds[1]) && (await page.textContent('#view')).includes('กินแล้ว 08:15 น.'), 'med time: saved and shown on result');
   await page.goto(ORIGIN + '/#/home'); await page.locator('#homeCluster').waitFor(); await wait(page, 400); await openBell(page);
   ok(JSON.stringify(await kinds(page)) === '["9q","bed","part"]', 'bell: bedtime dose reminder ' + JSON.stringify(await kinds(page)));
   await page.screenshot({ path: OUT + '/t4-bell.png' });
   await page.locator('[data-kind="bed"] .al-go').click(); await page.locator('#medSave').waitFor();
   ok(await page.locator('#medSave').isDisabled() && await page.locator('.med-later').count() === 0, 'past day: bedtime dose must be ticked');
-  await page.locator('.med-dose').nth(1).locator('[data-t="0"]').click(); await page.locator('#medSave').click(); await page.locator('#nSave').click(); await page.waitForURL('**/#/result', { timeout: 8000 });
+  ok(await page.locator('#mt0').inputValue() === '08:15', 'med time: pre-filled when reopened');
+  await page.locator('.med-dose').nth(1).locator('[data-t="1"]').click(); await page.locator('#mt1').fill('00:30'); await page.locator('#medSave').click(); await page.locator('#nSave').click(); await page.waitForURL('**/#/result', { timeout: 8000 });
   const r2 = await page.evaluate(() => DB.get('daily', '2026-12-23'));
-  ok(r2.total === 11 && !r2.backfill && JSON.stringify(r2.meds.map(m => m.taken)) === '[true,false]', 'bell → tick saved, other answers kept');
+  ok(r2.total === 11 && !r2.backfill && JSON.stringify(r2.meds.map(m => m.taken)) === '[true,true]' && r2.meds.map(m => m.at).join() === '08:15,00:30', 'bell → tick + time saved, other answers kept');
+  await page.evaluate(async () => {
+    const r = await DB.get('daily', '2026-12-23');
+    for (let i = 1; i <= 70; i++) { const c = JSON.parse(JSON.stringify(r)); c.date = Core.addDays(r.date, -i); await DB.put('daily', c); }
+    await DB.setMeta('startDate', '2026-10-15');
+  });
+  await page.goto(ORIGIN + '/#/doctor'); await page.reload(); await page.locator('.grp').first().waitFor();
+  await page.fill('#dFrom', '2026-10-15'); await page.locator('#dGo').click(); await wait(page, 600);
+  const dt = await page.textContent('#dOut');
+  ok(dt.includes('เวลากินยา (ต่อ)') && dt.includes('ยา ก 20 mg · ก่อนนอน 00:30 น.') && dt.includes('ก่อนตี 4 นับเป็นของวันก่อนหน้า') && !dt.includes('undefined'), 'med time: table in doctor report');
+  await noOverflow(page, 'doctor with med times');
+  await page.locator('h3:has-text("เวลากินยา")').first().scrollIntoViewIfNeeded(); await page.screenshot({ path: OUT + '/t5-times.png' });
+  const [tp] = await Promise.all([page.waitForEvent('download'), page.locator('#pdf').click()]); await tp.saveAs(OUT + '/t5.pdf');
+  await page.goto(ORIGIN + '/#/monthly/2026-11'); await page.locator('.grp').first().waitFor();
+  ok((await page.textContent('#view')).includes('ยา ก 20 mg · เช้า 08:15 น.'), 'med time: table in monthly report');
   ok(errs.length === 0, 'today flow: no console errors ' + JSON.stringify(errs));
   await ctx.close();
 }
