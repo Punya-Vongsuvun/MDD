@@ -263,4 +263,11 @@ t('meds: actual time is optional, never splits the day counts', () => {
   assert.deepStrictEqual(C.medSummary(rows), [{ name: 'A', mg: 20, count: 1, slot: 'am', taken: 3, notTaken: 1 }]);
   assert.deepStrictEqual(C.medTimes(rows).map(x => [x.date, x.items[0].at]), [['2026-12-01', '09:00'], ['2026-12-03', '08:15']]);
 });
+t('meds: last time of the same slot, before the day only', () => {
+  const r = (date, slot, at, taken = true) => ({ date, meds: [{ slot, taken, at }] });
+  const rows = [r('2026-12-03', 'bed', '23:00'), r('2026-12-01', 'bed', '22:00'), r('2026-12-02', 'bed', '22:30'), r('2026-12-02', 'am', '08:00')];
+  assert.strictEqual(C.lastMedTime(rows, 'bed', '2026-12-03'), '22:30');
+  assert.strictEqual(C.lastMedTime(rows, 'am', '2026-12-03'), '08:00');
+  assert.strictEqual(C.lastMedTime(rows, 'am', '2026-12-02'), null);
+});
 console.log(pass + ' tests passed');

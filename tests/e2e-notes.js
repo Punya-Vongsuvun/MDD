@@ -89,7 +89,7 @@ async function flow(browser) {
   await page.screenshot({ path: OUT + '/n2-track.png', fullPage: true });
   await page.locator('#noteEdit').click(); await page.locator('#nText').waitFor();
   ok(await page.locator('#nAsks textarea').count() === 2, 'edit: opens at note step with saved questions');
-  await page.locator('#nShare').check(); await page.locator('#nAsks textarea').nth(1).fill(''); await page.locator('#nSave').click(); await page.locator('#resCluster').waitFor();
+  await page.locator('#nShare').check(); await page.locator('#nAsks textarea').nth(1).fill(''); await page.locator('#nSave').click(); await page.waitForFunction(() => document.querySelector('#edMsg') && document.querySelector('#edMsg').textContent === 'บันทึกแล้ว', null, { polling: 100 });
   qs = await page.evaluate(() => DB.getMeta('questions'));
   ok(qs.length === 1 && (await page.evaluate(() => DB.get('daily', '2026-12-23'))).extra === undefined, 'edit: cleared question removed, no duplicate');
   await at(page, 'doctor', '.grp'); v = await txt(page);

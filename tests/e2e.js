@@ -155,29 +155,36 @@ async function seed(page, daily, assessments, meta) {
     // ตอบซ้ำวันเดียวกัน = แก้ของเดิม + ข้อ 9 > 1 → การ์ดช่วยเหลือ + ขั้นบันทึกยา
     await page.goto(ORIGIN + '/#/home'); await wait(page, 400);
     await page.locator('a[href="#/quiz/daily"]').click(); await wait(page, 400);
-    ok((await page.locator('.opt[aria-pressed="true"]').getAttribute('data-v')) === '3', 'edit: previous answer pre-selected');
-    ok((await page.textContent('.qcount')).includes('ข้อ 1 / 12'), 'with meds: 9 questions + extra + med + note step');
-    for (const v of [5, 5, 5, 5, 5, 5, 5, 5]) { await page.locator(`.opt[data-v="${v}"]`).first().click(); await wait(page, 600); }
-    await page.locator('.opt[data-v="2"]').first().click(); await wait(page, 500);
+    ok(await page.locator('.ed-row').count() === 12 && (await page.textContent('#qBody')).includes('แก้ไขคำตอบ'), 'edit: list of 9 questions + extra + med + note');
+    await page.screenshot({ path: OUT + '/03c-edit-list.png', fullPage: true });
+    const pick = async (n) => { await page.locator('.ed-row').nth(n).click(); await wait(page, 150); };
+    await pick(0); ok((await page.locator('.opt[aria-pressed="true"]').getAttribute('data-v')) === '3', 'edit: previous answer pre-selected');
+    await page.locator('.opt[data-v="5"]').click(); await page.locator('.ed-row').first().waitFor();
+    for (let n = 1; n < 8; n++) { await pick(n); await page.locator('.opt[data-v="5"]').click(); await page.locator('.ed-row').first().waitFor(); }
+    await pick(8); await page.locator('.opt[data-v="2"]').click(); await page.locator('.sheet').waitFor();
     ok(await page.locator('.sheet a[href="tel:1323"]').count() === 1 && await page.locator('.sheet a[href="tel:1669"]').count() === 1, 'daily item 9 = 2 → help sheet with 1323/1669 appears immediately');
-    await page.locator('.sheet [data-v="go"]').click(); await wait(page, 600);
+    ok((await page.evaluate(() => DB.all('daily')))[0].d9 === 2, 'edit: item 9 saved before the help sheet is closed');
+    await page.locator('.sheet [data-v="go"]').click(); await page.locator('.ed-row').first().waitFor();
+    ok(await page.locator('.help-card a[href="tel:1323"]').count() === 1, 'edit list: help card repeated');
+    await pick(9);
     ok(await page.locator('.ex-card[data-id="M06"] .ex-opt[data-v="4"][aria-pressed="true"]').count() === 1 && (await page.inputValue('.ex-card[data-id="S07"] input[data-k="h"]')) === '6', 'edit: extra answers pre-filled');
-    ok((await page.textContent('#exNext')) === 'ถัดไป', 'extra step → next (med step follows)');
-    await page.locator('#exNext').click(); await wait(page, 400);
-    ok((await page.textContent('.qtext')) === 'ยาที่กินวันนี้' && await page.locator('.med-card').count() === 2, 'med step: 2 meds to tick');
+    await page.locator('#exNext').click(); await page.locator('.ed-row').first().waitFor();
+    ok((await page.locator('.ed-row').nth(10).textContent()).includes('ยังไม่ได้บันทึก') && !(await page.evaluate(() => DB.all('daily')))[0].meds, 'edit: meds not touched → not written');
+    await pick(10);
+    ok((await page.textContent('.qtext')) === 'ยาที่กินวันนี้' && await page.locator('.med-card').count() === 2, 'med step: morning + bedtime cards');
     ok(await page.locator('#medSave').isDisabled(), 'med step: save disabled until every med ticked');
-    await page.locator('.med-card').nth(0).locator('.med-opt[data-t="1"]').click();
-    await page.locator('.med-card').nth(1).locator('.med-opt[data-t="0"]').click();
+    await page.locator('.med-card').nth(0).locator('.med-all[data-t="1"]').click();
+    await page.locator('.med-card').nth(1).locator('.med-all[data-t="0"]').click();
     await page.locator('.med-card').nth(0).locator('summary').click();
     await page.locator('.med-card').nth(0).locator('input[data-k="mg"]').fill('100');
     await page.locator('.med-card').nth(0).locator('input[data-k="mg"]').dispatchEvent('change');
-    ok((await page.locator('.med-card').nth(0).locator('.med-line').textContent()).includes('100 mg'), 'med step: dose for that day can be changed');
+    ok((await page.locator('.med-card').nth(0).locator('.med-amt').textContent()).includes('100 mg'), 'med step: dose for that day can be changed');
     await page.screenshot({ path: OUT + '/03b-med-step.png', fullPage: true });
-    await page.locator('#medSave').click(); await page.locator('#nSave').click(); await wait(page, 1800);
+    await page.locator('#medSave').click(); await page.waitForFunction(() => document.querySelector('#edMsg') && document.querySelector('#edMsg').textContent === 'บันทึกแล้ว');
+    ok((await page.locator('.ed-row').nth(10).textContent()).includes('กินแล้ว 1 · ไม่ได้กิน 1'), 'edit list: med summary');
     const dailyRows = await page.evaluate(() => DB.all('daily'));
     ok(dailyRows.length === 1 && dailyRows[0].total === 42 && dailyRows[0].date === '2026-12-07' && dailyRows[0].helpCard === true, 'same-day re-answer edits existing record (1 row, total 42, help card)');
     ok(JSON.stringify(dailyRows[0].meds.map(m => [m.name, m.mg, m.taken])) === '[["Sertraline",100,true],["Clonazepam",0.5,false]]', 'daily record stores meds ' + JSON.stringify(dailyRows[0].meds));
-    ok(await page.locator('.help-card a[href="tel:1323"]').count() === 1 && (await page.textContent('#view')).includes('บันทึกยา'), 'daily result: help card + med record');
     ok((await page.evaluate(() => DB.getMeta('meds')))[0].mg === 50, 'changing a day\'s dose does not change the med list');
 
     // 9Q = 7 → ไม่เปิด 8Q

@@ -313,6 +313,79 @@
     var opts = item.options || ins.options;
     return opts.map(function (o) { return { v: o.key, n: item.scores[o.key], label: o.label }; });
   }
+  // ---------- แก้ไขคำตอบของวันที่ตอบแล้ว: เลือกข้อ → แก้ → บันทึกทันที → กลับมาที่รายการ ----------
+  var editQ = Promise.resolve();   // บันทึกเรียงตามลำดับ
+  function medState(s) { return JSON.stringify(s.meds.map(function (m) { return medCopy(m, m.taken); })); }
+  function editState(s) {
+    return JSON.stringify([s.answers, s.extra, medState(s), s.note, s.asks.filter(function (q) { return q.id || q.text.trim(); })]);
+  }
+  function dailyRow(s) {
+    var r = C.scoreDaily(Q, s.answers), now = new Date().toISOString();
+    var row = { date: s.rec, total: r.total, helpCard: r.helpCard, answeredOn: today(),
+                createdAt: s.existing ? s.existing.createdAt : now, updatedAt: now };
+    Q.instruments.daily.items.forEach(function (it) { row[it.id] = s.answers[it.id]; });
+    if (s.existing ? s.existing.backfill : s.forDate) row.backfill = true;
+    if (s.extra && Object.keys(s.extra).length) row.extra = JSON.parse(JSON.stringify(s.extra));
+    if (s.meds.length && (!s.edit || s.medsOn)) row.meds = s.meds.map(function (m) { return medCopy(m, m.taken); });
+    if (s.note.text.trim()) row.note = { text: s.note.text.trim(), share: s.note.share };
+    return row;
+  }
+  function writeDaily(row, asks, newId) {
+    return DB.put('daily', row).then(function () { return DB.getMeta('questions', []); })
+      .then(function (list) { return asks.length ? DB.setMeta('questions', C.mergeQuestions(list, asks, row.date, newId)) : null; })
+      .then(function () { return refreshReports(row.date); });
+  }
+  function badScore(v) { return Q.instruments.daily.options.every(function (o) { return o.score !== v; }); }
+  function saveEdit(force) {
+    var s = session;
+    if (!s || !s.edit || (!force && editState(s) === s.saved)) return;
+    if (Q.instruments.daily.items.some(function (it) { return badScore(s.answers[it.id]); })) { s.msg = 'ยังไม่ได้บันทึก แก้ข้อที่ขึ้นว่า "ต้องแก้" ให้ครบก่อน'; return; }
+    if (medState(s) !== s.meds0) s.medsOn = true;
+    var row = dailyRow(s), newId = 'q' + Date.now(), asks = s.asks.map(function (q) { return { id: q.id, text: q.text }; });
+    s.asks.forEach(function (q, i) { if (!q.text.trim()) delete q.id; else if (!q.id) q.id = newId + '-' + i; });  // บันทึกซ้ำแล้วไม่เกิดคำถามซ้ำ
+    s.existing = row; s.saved = editState(s); s.msg = 'กำลังบันทึก';
+    var show = function (t) { s.msg = t; var el = session === s && view.querySelector('#edMsg'); if (el) el.textContent = t; };
+    editQ = editQ.then(function () { return writeDaily(row, asks, newId); })
+      .then(function () { show('บันทึกแล้ว'); }, function (e) { s.saved = ''; show('บันทึกไม่สำเร็จ ' + (e && e.message || '')); });
+  }
+  function toEditList(force) { saveEdit(force); session.list = true; renderQuiz(); }
+  function medCount(s) {
+    if (!s.medsOn) return 'ยังไม่ได้บันทึก';
+    var n = function (v) { return s.meds.filter(function (m) { return m.taken === v; }).length; };
+    return [[true, 'กินแล้ว'], [false, 'ไม่ได้กิน'], [null, 'ยังไม่ติ๊ก']].filter(function (x) { return n(x[0]); }).map(function (x) { return x[1] + ' ' + n(x[0]); }).join(' · ');
+  }
+  function renderEditList() {
+    var s = session, ins = Q.instruments.daily, errs = C.dailyErrors(Q, s.existing, today());
+    var rows = sessionItems().map(function (it, i) {
+      var name, val, sub = '';
+      if (it === EXTRA_STEP) { name = 'บันทึกเพิ่มเติม'; sub = 'ตอบ ' + Object.keys(s.extra).length + ' / ' + Q.instruments.extra.items.length + ' ข้อ'; }
+      else if (it === MED_STEP) { name = 'บันทึกยา'; sub = medCount(s); }
+      else if (it === NOTE_STEP) {
+        var n = s.asks.filter(function (q) { return q.text.trim(); }).length;
+        name = 'โน้ตและคำถามถึงหมอ'; sub = (s.note.text.trim() ? 'มีโน้ต' : 'ไม่มีโน้ต') + ' · คำถาม ' + n + ' ข้อ';
+      } else {
+        var o = ins.options.filter(function (x) { return x.score === s.answers[it.id]; })[0];
+        name = (i + 1) + '. ' + it.text; val = s.answers[it.id]; sub = o ? dailyLabel(it, o) : 'ต้องแก้';
+      }
+      return '<button class="ed-row" data-i="' + i + '"><span class="ed-t"><b>' + esc(name) + '</b><span class="muted small">' + esc(sub) + '</span></span>' +
+        (val === undefined ? '' : '<span class="ed-v">' + esc(val) + '</span>') + '<span class="chev">›</span></button>';
+    }).join('');
+    view.querySelector('#qBody').innerHTML = '<p class="qcount q-side">' + esc(ins.name) + '</p><div class="qtext q-side" style="margin-bottom:4px">แก้ไขคำตอบ</div>' +
+      '<p class="muted q-side">ข้อมูลของ ' + esc(thaiDate(s.rec)) + ' · แตะข้อที่ต้องการแก้ บันทึกให้ทันที</p><p class="muted small" id="edMsg" role="status">' + esc(s.msg || '') + '</p>' +
+      (errs.length ? '<div class="notice">' + errs.map(function (e) { return esc(ERR_TEXT[e]); }).join(' · ') + '</div>' : '') +
+      (errs.indexOf('total') >= 0 && errs.indexOf('range') < 0 ? '<button class="btn light" id="edSum">คำนวณคะแนนรวมใหม่</button>' : '') +
+      '<section class="card tight"><div class="row"><span>คะแนนรวม</span><span class="big-num">' + esc(s.existing.total) + '<small> / ' + ins.totalScoreRange[1] + '</small></span></div></section>' +
+      '<section class="card tight ed-list">' + rows + '</section>' + (s.existing.helpCard ? helpCard() : '') +
+      '<button class="btn" id="edDone">เสร็จ</button>' + sourceBlock('daily') + disclaimer() + '<div class="quiz-pad"></div>';
+    view.querySelectorAll('.ed-row').forEach(function (b) {
+      b.addEventListener('click', function () { s.idx = +b.getAttribute('data-i'); s.list = false; s.helpShown = false; s.msg = ''; renderQuiz(); });
+    });
+    var sum = view.querySelector('#edSum'); if (sum) sum.addEventListener('click', function () { toEditList(true); });
+    view.querySelector('#edDone').addEventListener('click', function () { go('#/home'); });
+  }
+  window.addEventListener('pagehide', function () { saveEdit(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) saveEdit(); });
+
   // date: กรอกย้อนหลัง/แก้ไขของวันนั้น, part: 'more' = ไปที่บันทึกเพิ่มเติมเลย, 'meds' = ไปที่บันทึกยาเลย, 'note' = ไปที่โน้ตเลย
   function vQuiz(type, date, part) {
     var cur = C.dailyRecordDate(Q, today()), forDate = type === 'daily' && date && date !== cur ? date : null;
@@ -331,7 +404,7 @@
       if (type === 'daily') {
         session.extra = {};
         var rec = recDate();
-        return Promise.all([DB.get('daily', rec), DB.getMeta('meds', []), DB.getMeta('questions', [])]).then(function (x) {
+        return Promise.all([DB.get('daily', rec), DB.getMeta('meds', []), DB.getMeta('questions', []), DB.all('daily')]).then(function (x) {
           var r = x[0];
           // ย้อนหลังได้ 7 วัน; เก่ากว่านั้นเปิดได้เฉพาะรายการที่ข้อมูลผิด
           if (forDate && !C.canFillDaily(Q, forDate, today()) && !(r && forDate < today() && C.dailyErrors(Q, r, today()).length)) { session = null; go('#/home'); return; }
@@ -346,6 +419,11 @@
           session.meds = (saved ? r.meds : C.medRows(x[1])).map(function (m) {
             return medCopy(m, saved ? m.taken : null);
           });
+          session.lastAt = {}; C.MED_SLOTS.forEach(function (k) { session.lastAt[k] = C.lastMedTime(x[3], k, rec); });
+          if (session.existing) {   // ตอบแล้ว = โหมดแก้ไข: เลือกข้อที่จะแก้ บันทึกทันทีทีละข้อ
+            session.edit = true; session.list = !part; session.medsOn = !!saved;
+            session.saved = editState(session); session.meds0 = medState(session);
+          }
           if (part === 'more' && session.existing) session.idx = Q.instruments.daily.items.length;
           if (part === 'meds' && session.existing && session.meds.length) session.idx = sessionItems().indexOf(MED_STEP);
           if (part === 'note' && session.existing) session.idx = sessionItems().indexOf(NOTE_STEP);
@@ -377,6 +455,7 @@
       document.body.appendChild(el);
     });
     view.querySelector('#qBack').addEventListener('click', function () {
+      if (session.edit) { if (session.list) go('#/home'); else toEditList(); return; }
       if (session.idx > 0) { session.idx--; renderQuiz(); }
       else { var t = session.type; session = null; go(t === '8q' ? '#/result' : '#/home'); }
     });
@@ -392,6 +471,8 @@
     var root = view.querySelector('#quizRoot');
     var fresh = !root || root.getAttribute('data-sid') !== String(session.sid);
     if (fresh) quizSkeleton();
+    view.querySelector('.progress-wrap').style.visibility = session.edit ? 'hidden' : '';
+    if (session.list) { renderEditList(); window.scrollTo(0, 0); return; }
     var pct = Math.round((session.idx + 1) / items.length * 100);
     view.querySelector('.progress i').style.width = pct + '%';
     var walker = view.querySelector('#qWalker');
@@ -423,6 +504,7 @@
     if (session.type === '8q' && item.id === 's3' && v !== 'yes') delete session.answers.s3a;
     view.querySelectorAll('.opt').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === String(raw))); });
     quizJellies().forEach(function (el) { J.nudge(el); });
+    saveEdit(true);   // โหมดแก้ไข: บันทึกทันทีที่เลือก (แตะคำตอบเดิม = คำนวณคะแนนรวมใหม่)
     // การ์ดช่วยเหลือแสดงทันทีเมื่อเข้าเงื่อนไข
     var trigger = false;
     if (session.type === '9q' && item.id === 'q9' && v > 0) trigger = true;
@@ -438,6 +520,7 @@
     var next = function () {
       // ออกจากหน้าคำถามไปแล้ว (เช่น กดแท็บอื่นเร็วๆ) → ไม่แสดงข้อถัดไปทับหน้าใหม่
       if (!session || session.sid !== sid || !view.querySelector('#quizRoot[data-sid="' + sid + '"]')) return;
+      if (session.edit) { toEditList(); return; }
       var items = sessionItems();
       if (session.idx < items.length - 1) { session.idx++; renderQuiz(); } else finishQuiz();
     };
@@ -456,19 +539,10 @@
     var s = session, t = today(), now = new Date().toISOString();
     var p;
     if (s.type === 'daily') {
-      var r = C.scoreDaily(Q, s.answers), rec = recDate();
-      var row = { date: rec, total: r.total, helpCard: r.helpCard, answeredOn: t,
-                  createdAt: s.existing ? s.existing.createdAt : now, updatedAt: now };
-      Q.instruments.daily.items.forEach(function (it) { row[it.id] = s.answers[it.id]; });
-      if (s.existing ? s.existing.backfill : s.forDate) row.backfill = true;
-      if (s.extra && Object.keys(s.extra).length) row.extra = s.extra;
-      if (s.meds && s.meds.length) row.meds = s.meds.map(function (m) { return medCopy(m, m.taken); });
-      if (s.note && s.note.text.trim()) row.note = { text: s.note.text.trim(), share: s.note.share };
-      p = DB.put('daily', row).then(function () { return DB.getMeta('questions', []); })
-        .then(function (list) { return s.asks.length ? DB.setMeta('questions', C.mergeQuestions(list, s.asks, rec, 'q' + Date.now())) : null; })
-        .then(function () { return refreshReports(rec); }).then(function () {
-          lastResult = { daily: row, asks: s.asks.filter(function (q) { return q.text.trim(); }) }; return '#/result';
-        });
+      var row = dailyRow(s);
+      p = writeDaily(row, s.asks, 'q' + Date.now()).then(function () {
+        lastResult = { daily: row, asks: s.asks.filter(function (q) { return q.text.trim(); }) }; return '#/result';
+      });
     } else if (s.type === '9q') {
       var r9 = C.score9q(Q, s.answers);
       var a9 = { type: '9q', date: t, at: now, answers: s.answers, total: r9.total, level: r9.level, label: r9.label, helpCard: r9.helpCard, severe: r9.severe };
@@ -573,72 +647,99 @@
     }).join('') + '</table>';
   }
   function medAmount(m) { return esc(m.mg) + ' mg × ' + esc(m.count) + ' เม็ด'; }
-  // ยาตัวเดียวกันหลายช่วงอยู่การ์ดเดียวกัน
+  // จัดตามช่วง (เช้า/ก่อนนอน): ยาช่วงเดียวกันอยู่การ์ดเดียวกัน ติ๊กและใส่เวลาครั้งเดียว
   function medGroups(rows) {
     var by = {}, out = [];
-    rows.forEach(function (m, i) { if (!by[m.id]) out.push(by[m.id] = []); by[m.id].push({ m: m, i: i }); });
-    return out;
+    rows.forEach(function (m, i) {
+      var k = m.slot || 'time:' + m.time;
+      if (!by[k]) out.push(by[k] = { slot: m.slot, when: medWhen(m), rows: [] });
+      by[k].rows.push({ m: m, i: i });
+    });
+    return out.sort(function (a, b) { return C.MED_SLOTS.indexOf(a.slot) - C.MED_SLOTS.indexOf(b.slot); });
   }
   // ตอบของวันนี้: ยาก่อนนอนเว้นไว้ก่อนได้ (กระดิ่งเตือนให้กลับมาติ๊ก); วันที่ผ่านแล้วต้องติ๊กครบ
   function canSkip(m) { return m.slot === 'bed' && !session.forDate; }
   function renderMedStep(n, total) {
-    var rec = recDate();
-    var body = view.querySelector('#qBody');
+    var body = view.querySelector('#qBody'), groups = medGroups(session.meds);
+    var seg = function (cls, all) {
+      return '<div class="med-seg"><button class="opt ' + cls + '" data-t="1">กินแล้ว' + all + '</button><button class="opt ' + cls + '" data-t="0">ไม่ได้กิน' + all + '</button></div>';
+    };
     body.innerHTML = '<p class="qcount q-side">บันทึกยา · ข้อ ' + n + ' / ' + total + '</p>' +
-      '<div class="qtext q-side">' + esc(dayText('ยาที่กินวันนี้')) + '</div><p class="muted q-side">' + esc(thaiDate(rec)) + '</p>' +
-      medGroups(session.meds).map(function (g) {
-        return '<div class="card med-card"><div class="med-name">' + esc(g[0].m.name) + '</div>' + g.map(function (x) {
-          var m = x.m;
-          return '<div class="med-dose" data-i="' + x.i + '"><div class="med-line"><b>' + medWhen(m) + '</b> <span class="muted small">' + medAmount(m) + '</span></div>' +
-            '<div class="med-seg"><button class="opt med-opt" data-t="1" aria-pressed="' + (m.taken === true) + '">กินแล้ว</button>' +
-            '<button class="opt med-opt" data-t="0" aria-pressed="' + (m.taken === false) + '">ไม่ได้กิน</button></div>' +
-            '<div class="field med-at"' + (m.taken === true ? '' : ' hidden') + '><label for="mt' + x.i + '">เวลาที่กิน (ไม่บังคับ)</label><input type="time" id="mt' + x.i + '" value="' + esc(m.at || '') + '"></div>' +
-            (canSkip(m) ? '<p class="muted small med-later">ยังไม่ถึงเวลากินคืนนี้ เว้นไว้ก่อนได้ กระดิ่งจะเตือนให้กลับมาติ๊ก</p>' : '') + '</div>';
-        }).join('') +
-          '<details class="med-edit"><summary>วันนั้นกินไม่ตรงกับปกติ (แก้ขนาด/จำนวน)</summary>' + g.map(function (x) {
+      '<div class="qtext q-side">' + esc(dayText('ยาที่กินวันนี้')) + '</div><p class="muted q-side">' + esc(thaiDate(recDate())) + '</p>' +
+      groups.map(function (g, gi) {
+        var last = g.slot && session.lastAt[g.slot];
+        return '<div class="card med-card" data-g="' + gi + '"><div class="med-head"><span class="med-name">' + g.when + '</span><span class="muted">' + g.rows.length + ' ตัว</span></div>' +
+          seg('med-all', g.rows.length > 1 ? 'ทั้งหมด' : '') +
+          '<div class="field med-at" hidden><label for="gt' + gi + '">เวลาที่กิน (ไม่บังคับ)' + (g.rows.length > 1 ? ' ใช้กับทุกตัวที่กิน' : '') + '</label><input type="time" id="gt' + gi + '">' +
+          '<p class="muted small med-mix" hidden>เวลาของแต่ละตัวไม่ตรงกัน ใส่ช่องนี้ = เปลี่ยนทุกตัว</p>' +
+          (last ? '<button class="btn light med-last" data-at="' + esc(last) + '">ใช้ ' + esc(last) + ' น. เหมือนครั้งก่อน</button>' : '') + '</div>' +
+          (canSkip(g.rows[0].m) ? '<p class="muted small med-later">ยังไม่ถึงเวลากินคืนนี้ เว้นไว้ก่อนได้ กระดิ่งจะเตือนให้กลับมาติ๊ก</p>' : '') +
+          '<div class="med-rows">' + g.rows.map(function (x) {
             var m = x.m;
-            return '<div class="fields" data-i="' + x.i + '">' +
-              '<div class="field"><label>' + medWhen(m) + ' ขนาด (mg)</label><input type="number" inputmode="decimal" min="0" step="any" data-k="mg" value="' + esc(m.mg) + '"></div>' +
-              '<div class="field"><label>' + medWhen(m) + ' จำนวน (เม็ด)</label><input type="number" inputmode="decimal" min="0" step="any" data-k="count" value="' + esc(m.count) + '"></div></div>';
-          }).join('') + '</details></div>';
+            return '<details class="med-row" data-i="' + x.i + '"><summary><span class="ed-t"><b>' + esc(m.name) + '</b><span class="muted small med-amt">' + medAmount(m) + '</span></span><span class="med-st"></span><span class="chev">›</span></summary>' +
+              '<p class="muted small">แก้เฉพาะยาตัวนี้ ของวันนี้เท่านั้น</p>'.replace('ของวันนี้', session.forDate ? 'ของวันที่เลือก' : 'ของวันนี้') + seg('med-one', '') +
+              '<div class="fields"><div class="field"><label for="mg' + x.i + '">ขนาด (mg)</label><input type="number" id="mg' + x.i + '" inputmode="decimal" min="0" step="any" data-k="mg" value="' + esc(m.mg) + '"></div>' +
+              '<div class="field"><label for="mc' + x.i + '">จำนวน (เม็ด)</label><input type="number" id="mc' + x.i + '" inputmode="decimal" min="0" step="any" data-k="count" value="' + esc(m.count) + '"></div></div>' +
+              '<div class="field med-at1" hidden><label for="mt' + x.i + '">เวลาที่กิน (เฉพาะตัวนี้)</label><input type="time" id="mt' + x.i + '"></div></details>';
+          }).join('') + '</div></div>';
       }).join('') +
-      '<button class="btn" id="medSave">ถัดไป</button><p class="muted small" id="medHint" style="text-align:center"></p>' + disclaimer() + '<div class="quiz-pad"></div>';
+      '<button class="btn" id="medSave">' + (session.edit ? 'บันทึก' : 'ถัดไป') + '</button><p class="muted small" id="medHint" style="text-align:center"></p>' + disclaimer() + '<div class="quiz-pad"></div>';
     var save = body.querySelector('#medSave'), hint = body.querySelector('#medHint');
-    function refresh() {
-      var left = session.meds.filter(function (m) { return m.taken === null && !canSkip(m); }).length;
-      save.disabled = left > 0;
-      hint.textContent = left ? 'เลือก "กินแล้ว" หรือ "ไม่ได้กิน" ให้ครบทุกรายการ (เหลือ ' + left + ')' : '';
-    }
-    body.querySelectorAll('.med-card').forEach(function (card) {
-      card.querySelectorAll('.med-dose').forEach(function (dose) {
-        var m = session.meds[+dose.getAttribute('data-i')];
-        var at = dose.querySelector('.med-at'), atIn = at.querySelector('input');
-        ['input', 'change'].forEach(function (ev) { atIn.addEventListener(ev, function () { m.at = atIn.value; }); });
-        dose.querySelectorAll('.med-opt').forEach(function (b) {
-          b.addEventListener('click', function () {
-            var v = b.getAttribute('data-t') === '1';
-            m.taken = canSkip(m) && m.taken === v ? null : v;  // กดซ้ำ = ยกเลิก (เฉพาะช่วงที่เว้นได้)
-            dose.querySelectorAll('.med-opt').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b && m.taken !== null)); });
-            at.hidden = m.taken !== true;
-            quizJellies().forEach(function (el) { J.nudge(el); });
-            refresh();
-          });
+    function put(inp, v) { if (inp !== document.activeElement && inp.value !== v) inp.value = v; }
+    function press(box, cls, v) { box.querySelectorAll('.' + cls).forEach(function (b) { b.setAttribute('aria-pressed', String(v !== null && (b.getAttribute('data-t') === '1') === v)); }); }
+    groups.forEach(function (g, gi) {
+      var card = body.querySelector('.med-card[data-g="' + gi + '"]'), meds = g.rows.map(function (x) { return x.m; });
+      var gAt = card.querySelector('.med-at'), gIn = gAt.querySelector('input'), lastBtn = card.querySelector('.med-last'), mix = card.querySelector('.med-mix');
+      var taken = function () { return meds.filter(function (m) { return m.taken === true; }); };
+      var same = function () { return meds.every(function (m) { return m.taken === meds[0].taken; }) ? meds[0].taken : null; };
+      // เวลาร่วมของตัวที่กิน: null = ไม่ตรงกัน
+      var common = function () { var t = taken(); return !t.length ? '' : t.every(function (m) { return (m.at || '') === (t[0].at || ''); }) ? t[0].at || '' : null; };
+      function draw() {
+        var at = common();
+        press(card, 'med-all', same());
+        gAt.hidden = !taken().length; mix.hidden = at !== null; put(gIn, at || '');
+        if (lastBtn) lastBtn.hidden = at !== '';
+        g.rows.forEach(function (x) {
+          var el = card.querySelector('.med-row[data-i="' + x.i + '"]'), m = x.m;
+          press(el, 'med-one', m.taken);
+          el.querySelector('.med-amt').innerHTML = medAmount(m);
+          el.querySelector('.med-st').textContent = m.taken === null ? 'ยังไม่ติ๊ก' : m.taken ? 'กินแล้ว' + (m.at ? ' ' + m.at + ' น.' : '') : 'ไม่ได้กิน';
+          el.querySelector('.med-at1').hidden = m.taken !== true; put(el.querySelector('.med-at1 input'), m.at || '');
         });
-      });
-      card.querySelectorAll('.fields').forEach(function (f) {
-        var i = f.getAttribute('data-i'), m = session.meds[+i];
-        f.querySelectorAll('input').forEach(function (inp) {
+        var left = session.meds.filter(function (m) { return m.taken === null && !canSkip(m); }).length;
+        save.disabled = left > 0;
+        hint.textContent = left ? 'เลือก "กินแล้ว" หรือ "ไม่ได้กิน" ให้ครบ (เหลือ ' + left + ' ตัว)' : '';
+      }
+      function tick(list, v, cur) {
+        var at = common();
+        if (cur === v && canSkip(list[0])) v = null;   // กดซ้ำ = ยกเลิก (เฉพาะช่วงที่เว้นได้)
+        list.forEach(function (m) { if (v === true && m.taken !== true) m.at = at || ''; m.taken = v; });  // เพิ่งติ๊กกิน = ใช้เวลาร่วมของช่วง
+        quizJellies().forEach(function (el) { J.nudge(el); });
+        draw();
+      }
+      card.querySelectorAll('.med-all').forEach(function (b) { b.addEventListener('click', function () { tick(meds, b.getAttribute('data-t') === '1', same()); }); });
+      var setAll = function (v) { taken().forEach(function (m) { m.at = v; }); draw(); };
+      ['input', 'change'].forEach(function (ev) { gIn.addEventListener(ev, function () { if (gIn.value !== common() && !(common() === null && !gIn.value)) setAll(gIn.value); }); });
+      if (lastBtn) lastBtn.addEventListener('click', function () { setAll(lastBtn.getAttribute('data-at')); });
+      g.rows.forEach(function (x) {
+        var el = card.querySelector('.med-row[data-i="' + x.i + '"]'), m = x.m, t1 = el.querySelector('.med-at1 input');
+        el.querySelectorAll('.med-one').forEach(function (b) { b.addEventListener('click', function () { tick([m], b.getAttribute('data-t') === '1', m.taken); }); });
+        ['input', 'change'].forEach(function (ev) { t1.addEventListener(ev, function () { m.at = t1.value; draw(); }); });
+        el.querySelectorAll('[data-k]').forEach(function (inp) {
           inp.addEventListener('change', function () {
             var k = inp.getAttribute('data-k'), v = inp.value.trim();
             if (!v) { inp.value = m[k]; return; }
-            m[k] = +v;
-            card.querySelector('.med-dose[data-i="' + i + '"] .med-line span').innerHTML = medAmount(m);
+            m[k] = +v; draw();
           });
         });
       });
+      draw();
     });
-    save.addEventListener('click', function () { if (save.disabled) return; session.idx++; renderQuiz(); });
-    refresh();
+    save.addEventListener('click', function () {
+      if (save.disabled) return;
+      if (session.edit) { session.medsOn = true; toEditList(true); return; }
+      session.idx++; renderQuiz();
+    });
   }
 
   // ---------- โน้ตของวัน + คำถามถึงหมอ (ข้อความที่ผู้ใช้พิมพ์เอง แสดงตามที่พิมพ์ ไม่ตีความ) ----------
@@ -674,7 +775,7 @@
     body.querySelector('#nText').addEventListener('input', function (e) { s.note.text = e.target.value; });
     body.querySelector('#nShare').addEventListener('change', function (e) { s.note.share = e.target.checked; });
     body.querySelector('#nAdd').addEventListener('click', function () { var q = { text: '' }; s.asks.push(q); addArea(q, s.asks.length - 1).focus(); });
-    body.querySelector('#nSave').addEventListener('click', finishQuiz);
+    body.querySelector('#nSave').addEventListener('click', function () { if (s.edit) toEditList(true); else finishQuiz(); });
   }
 
   // ---------- บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว จากไฟล์ Daily Checklist ของผู้ใช้) ----------
@@ -724,7 +825,7 @@
             return '<button class="ex-st" data-s="' + st + '" aria-pressed="' + (v === st) + '">' + esc(X.statusOptions[st]) + '</button>';
           }).join('') + '</div><p class="muted small ex-err" hidden></p></div>';
       }).join('') +
-      '<button class="btn" id="exNext">' + (last ? 'บันทึก' : 'ถัดไป') + '</button>' +
+      '<button class="btn" id="exNext">' + (last || session.edit ? 'บันทึก' : 'ถัดไป') + '</button>' +
       sourceBlock('extra') + disclaimer() + '<div class="quiz-pad"></div>';
     var btn = body.querySelector('#exNext');
     function refresh(card) {
@@ -770,6 +871,7 @@
     });
     btn.addEventListener('click', function () {
       if (btn.disabled) return;
+      if (session.edit) { toEditList(true); return; }
       if (last) finishQuiz(); else { session.idx++; renderQuiz(); }
     });
   }
@@ -883,7 +985,7 @@
           '<table class="t"><tr><th>ข้อ</th><th class="num">คะแนน (1–5)</th></tr>' + ins.items.map(function (it, i) {
             var o = ins.options.filter(function (x) { return x.score === r[it.id]; })[0];
             return '<tr><td>' + (i + 1) + '. ' + esc(it.text) + '</td><td class="num"><b>' + r[it.id] + '</b>' + (o && dailyLabel(it, o) ? '<br><span class="muted small">' + esc(dailyLabel(it, o)) + '</span>' : '') + '</td></tr>';
-          }).join('') + '</table></section>';
+          }).join('') + '</table>' + (C.canFillDaily(Q, r.date, today()) ? '<a class="btn light" id="dayEdit" href="#/quiz/daily/' + r.date + '">แก้ไขคำตอบ</a>' : '') + '</section>';
         if (r.extra && Object.keys(r.extra).length) h += '<section class="card"><h3>' + esc(Q.instruments.extra.name) + '</h3>' + extraDayRows(r.extra) + '</section>';
         if (r.meds && r.meds.length) {
           h += '<section class="card"><h3>บันทึกยา</h3>' + medDayRows(r.meds) + '</section>';
@@ -1487,6 +1589,7 @@
     var h = location.hash.replace(/^#\//, '') || 'home';
     var parts = h.split('/');
     var page = parts[0];
+    if (session && session.edit) { saveEdit(); session = null; }   // ออกจากโหมดแก้ไข: เก็บที่แก้ค้างไว้ก่อน
     cleanup();
     document.body.classList.toggle('has-tabs', TABS.indexOf(page) >= 0);
     document.body.classList.toggle('at-home', TABS.indexOf(page) === 0);
@@ -1494,7 +1597,7 @@
       if (a.getAttribute('data-tab') === page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     window.scrollTo(0, 0);
-    return DB.getMeta('onboarded', false).then(function (ob) {
+    return editQ.then(function () { return DB.getMeta('onboarded', false); }).then(function (ob) {
       if (!ob && page !== 'onboarding') { go('#/onboarding'); return; }
       switch (page) {
         case 'onboarding': return vOnboarding();
