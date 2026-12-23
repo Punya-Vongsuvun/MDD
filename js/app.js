@@ -748,7 +748,7 @@
   }
   function noteCard(notes, edit) {
     if (!notes.length && !edit) return '';
-    return '<section class="card"><h3>โน้ตของวัน</h3>' + notes.map(function (x) {
+    return '<section class="card note-card"><h3>โน้ตของวัน</h3>' + notes.map(function (x) {
       return '<div class="note-row"><p class="muted small">' + esc(thaiDate(x.date)) + ' · ' + (x.share ? 'ให้หมอเห็น' : 'เห็นเฉพาะในแอป') + '</p>' + textLines(x.text) + '</div>';
     }).join('') + (edit ? '<a class="btn light" id="noteEdit" href="' + edit + '">' + (notes.length ? 'แก้โน้ต' : 'เขียนโน้ต') + '</a>' : '') + '</section>';
   }
@@ -884,7 +884,7 @@
       c.items.forEach(function (iid) {
         var has = sum[iid] && sum[iid].n, id = prefix + iid;
         if (has) sets.push(itemSet(id, iid, sum[iid].points, range));
-        html += '<section class="card"><h3>' + esc(itemTitle(iid)) + '</h3><p class="muted small">' + esc(X.name) + '</p>' +
+        html += '<section class="card half"><h3>' + esc(itemTitle(iid)) + '</h3><p class="muted small">' + esc(X.name) + '</p>' +
           (has ? chartBox(id) + avgNote(range) + '<p class="muted small">' + esc(itemDir(iid)) + '</p>' : '<p class="muted" style="margin-top:8px">ยังไม่มีข้อมูลในช่วงนี้</p>') + '</section>';
       });
     });
@@ -969,6 +969,40 @@
       '<button class="back-btn" id="stNext" aria-label="ถัดไป"' + (canNext ? '' : ' disabled') + '>›</button></div>';
   }
   function dateInput(id, val, max) { return '<input type="date" id="' + id + '" value="' + val + '" max="' + max + '" aria-label="เลือกวันที่">'; }
+  function hasData(S) { return S.daily.length + S.q9.length + S.q8.length > 0; }
+  function usedSources(S) { return ['daily'].concat(S.extra ? ['extra'] : [], S.q9.length ? ['9q'] : [], S.q8.length ? ['8q'] : []); }
+  // ปุ่ม PDF ของหน้าติดตาม: ใช้การ์ดชุดเดียวกับบนจอ จัดลง A4 พร้อมที่มา; โน้ตที่ไม่ได้ติ๊ก "ให้หมอเห็น" ไม่ออกใน PDF
+  function pdfButton(notes) {
+    return '<button class="btn" id="pdf">บันทึกเป็น PDF</button>' +
+      (notes.some(function (x) { return !x.share; }) ? '<p class="muted small" style="margin-top:8px;text-align:center">โน้ตที่ไม่ได้ติ๊ก "ให้หมอเห็น" จะไม่อยู่ใน PDF</p>' : '');
+  }
+  // o: { title, period, file, sets, notes, sources: [ชนิด], tables: [html] }
+  function bindTrackPdf(o) {
+    var btn = view.querySelector('#pdf'); if (!btn) return;
+    btn.addEventListener('click', function () {
+      var root = document.createElement('div'), pair = null;
+      root.innerHTML = '<div class="title-row"><h1>' + esc(o.title) + '</h1></div><p class="muted rep-meta">' + esc(o.period) + ' · สร้างเมื่อ ' + esc(thaiDate(today())) + ' · แอป MDD</p>' +
+        '<section class="grp grp-1"><div class="grp-h"><span class="grp-t">' + esc(o.title) + '</span></div></section>';
+      var grp = root.querySelector('.grp');
+      var row = function () { var d = document.createElement('div'); d.className = 'subs'; grp.appendChild(d); return d; };
+      var full = function (html) { row().innerHTML = html; };
+      view.querySelectorAll('section.card:not(.no-print):not(.note-card)').forEach(function (c) {
+        var k = c.cloneNode(true);
+        k.querySelectorAll('.btn').forEach(function (b) { b.remove(); });
+        if (k.classList.contains('half')) {   // กราฟบันทึกเพิ่มเติม: 2 กราฟต่อแถว
+          if (pair) { pair.appendChild(k); pair = null; } else { pair = row(); pair.appendChild(k); }
+          return;
+        }
+        pair = null; k.classList.add('full'); row().appendChild(k);
+      });
+      (o.tables || []).forEach(function (h, i) { full('<section class="card full"><h3>ตารางคะแนนทั้งหมด' + (i ? ' (ต่อ)' : '') + '</h3>' + h + '</section>'); });
+      chunks(o.notes.filter(function (x) { return x.share; }), 8).forEach(function (l) { full(noteCard(l).replace('note-card', 'full')); });
+      full('<section class="card full"><h3>แหล่งที่มา</h3><div class="srcs">' + o.sources.map(function (t) { return '<div>' + sourceBlock(t) + '</div>'; }).join('') + '</div></section><div class="full">' + disclaimer() + '</div>');
+      savePdf(o.file, o.sets.map(function (s) {
+        return s.draw ? s : { id: s.id, draw: function (cv, op) { return CH.line(cv, Q, s.type, s.points, s.range, op); } };
+      }), root, true);
+    });
+  }
   function vTrack() {
     return trackMode === 'day' ? vTrackDay() : trackMode === 'week' ? vTrackWeek() : vTrackRange();
   }
@@ -992,8 +1026,10 @@
         }
         h += noteCard(C.notesOf([r]), C.canFillDaily(Q, r.date, today()) ? '#/quiz/daily/' + r.date + '/note' : '');
       }
-      view.innerHTML = h + sourceBlock('daily') + (r && r.extra && Object.keys(r.extra).length ? sourceBlock('extra') : '') + disclaimer();
+      view.innerHTML = h + sourceBlock('daily') + (r && r.extra && Object.keys(r.extra).length ? sourceBlock('extra') : '') + disclaimer() + (r ? pdfButton(C.notesOf([r])) : '');
       bindMode();
+      if (r) bindTrackPdf({ title: 'ติดตามรายวัน', period: thaiDate(r.date), file: 'MDD-day-' + r.date + '.pdf', sets: [], notes: C.notesOf([r]),
+        sources: ['daily'].concat(r.extra && Object.keys(r.extra).length ? ['extra'] : []) });
       var set = function (k) { if (k && k <= max) { trackDay = k; render(); } };
       view.querySelector('#stPrev').addEventListener('click', function () { set(C.addDays(trackDay, -1)); });
       view.querySelector('#stNext').addEventListener('click', function () { set(C.addDays(trackDay, 1)); });
@@ -1029,9 +1065,10 @@
       var ec = extraCards(S.extra, range, 'wX');
       var sets = [{ type: 'daily', id: 'wD', points: S.daily, range: range }];
       view.innerHTML = h + (S.daily.length ? chartCard('daily', S.daily, range, 'wD') : '') + medCard(S.meds) + ec.html + noteCard(S.notes) +
-        sourceBlock('daily') + (ec.html ? sourceBlock('extra') : '') + (S.q9.length ? sourceBlock('9q') : '') + (S.q8.length ? sourceBlock('8q') : '') + disclaimer();
+        sourceBlock('daily') + (ec.html ? sourceBlock('extra') : '') + (S.q9.length ? sourceBlock('9q') : '') + (S.q8.length ? sourceBlock('8q') : '') + disclaimer() + (hasData(S) ? pdfButton(S.notes) : '');
       drawCharts(sets); drawExtra(ec);
       bindMode();
+      bindTrackPdf({ title: 'ติดตามรายสัปดาห์', period: thaiDate(from) + ' – ' + thaiDate(to), file: 'MDD-week-' + from + '.pdf', sets: sets.concat(ec.sets), notes: S.notes, sources: usedSources(S) });
       var set = function (k) { if (k && k <= t) { trackWeek = C.weekStart(k); render(); } };
       view.querySelector('#stPrev').addEventListener('click', function () { set(C.addDays(from, -7)); });
       view.querySelector('#stNext').addEventListener('click', function () { set(C.addDays(from, 7)); });
@@ -1060,13 +1097,14 @@
       ];
       view.innerHTML = trackHead() + '<p class="muted" style="margin-top:12px">กราฟแยกตามแบบประเมิน แถบสีพื้นหลังคือระดับตามเกณฑ์ต้นฉบับ</p>' +
         segHtml('rangeSeg', [['14', '2 สัปดาห์'], ['30', '1 เดือน'], ['90', '3 เดือน'], ['all', 'ทั้งหมด'], ['custom', 'เลือกเอง']], trackRange) +
-        (trackRange === 'custom' ? '<section class="card"><div class="fields"><div class="field"><label for="tFrom">ตั้งแต่</label><input type="date" id="tFrom" value="' + from + '" max="' + t + '"></div>' +
+        (trackRange === 'custom' ? '<section class="card no-print"><div class="fields"><div class="field"><label for="tFrom">ตั้งแต่</label><input type="date" id="tFrom" value="' + from + '" max="' + t + '"></div>' +
           '<div class="field"><label for="tTo">ถึง</label><input type="date" id="tTo" value="' + to + '" max="' + t + '"></div></div><button class="btn" id="tGo">แสดง</button></section>' : '') +
         '<p class="muted small" style="margin-top:8px;text-align:center">' + esc(thaiDate(from)) + ' – ' + esc(thaiDate(to)) + '</p>' +
-        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(S.meds) + ecT.html + noteCard(S.notes) + disclaimer();
+        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(S.meds) + ecT.html + noteCard(S.notes) + disclaimer() + (hasData(S) ? pdfButton(S.notes) : '');
       drawCharts(sets);
       drawExtra(ecT);
       bindMode();
+      bindTrackPdf({ title: 'ติดตามช่วงเวลา', period: thaiDate(from) + ' – ' + thaiDate(to), file: 'MDD-track-' + from + '_' + to + '.pdf', sets: sets.concat(ecT.sets), notes: S.notes, sources: usedSources(S), tables: scoreTables(S) });
       onSeg('rangeSeg', function (k) { trackRange = k; render(); });
       var go1 = view.querySelector('#tGo');
       if (go1) go1.addEventListener('click', function () {
@@ -1151,9 +1189,10 @@
     });
   }
   // สร้าง PDF ในเครื่อง แล้วเปิดหน้าต่างแชร์ (บันทึกไปยังไฟล์/ส่งต่อ) ถ้าอุปกรณ์แชร์ไฟล์ไม่ได้ ให้ดาวน์โหลด
-  function savePdf(name, sets) {
+  // root/withText: หน้าติดตามส่งเอกสารที่จัดไว้เอง และขอชั้นข้อความให้โปรแกรมอื่นอ่านได้
+  function savePdf(name, sets, root, withText) {
     var file;
-    try { file = window.MddPdf.make(view, name, sets); }
+    try { file = window.MddPdf.make(root || view, name, sets, withText); }
     catch (e) { confirmSheet('สร้าง PDF ไม่สำเร็จ', String(e && e.message || e), 'ตกลง'); return; }
     sharePdf(file, true);
   }
