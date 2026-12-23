@@ -845,10 +845,30 @@
         '<button class="btn no-print" id="pdf">บันทึกเป็น PDF</button>';
       drawCharts(sets, { animation: false });
       drawExtra(ecM, { animation: false });
-      view.querySelector('#pdf').addEventListener('click', printView);
+      view.querySelector('#pdf').addEventListener('click', function () { savePdf('MDD-' + mk + '.pdf'); });
     });
   }
-  function printView() { CH.freezeForPrint(view); window.print(); }
+  // สร้าง PDF ในเครื่อง แล้วเปิดหน้าต่างแชร์ (บันทึกไปยังไฟล์/ส่งต่อ) ถ้าอุปกรณ์แชร์ไฟล์ไม่ได้ ให้ดาวน์โหลด
+  function savePdf(name) {
+    var file;
+    try { file = window.MddPdf.make(view, name); }
+    catch (e) { confirmSheet('สร้าง PDF ไม่สำเร็จ', String(e && e.message || e), 'ตกลง'); return; }
+    sharePdf(file, true);
+  }
+  function sharePdf(file, first) {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).catch(function (e) {
+        if (e && e.name === 'AbortError') return;                       // ผู้ใช้ปิดหน้าต่างแชร์เอง
+        if (first) confirmSheet('ไฟล์ PDF พร้อมแล้ว', file.name, 'แชร์ / บันทึกไฟล์').then(function (y) { if (y) sharePdf(file, false); }); // สร้างนานจนระบบต้องให้กดอีกครั้ง
+        else confirmSheet('แชร์ไฟล์ไม่สำเร็จ', String(e && e.message || e), 'ตกลง');
+      });
+      return;
+    }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(file); a.download = file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+  }
 
   // ---------- สรุปให้แพทย์ ----------
   var docRange = null;
@@ -907,7 +927,7 @@
         '<button class="btn no-print" id="pdf">บันทึกเป็น PDF</button>';
       drawCharts(sets, { animation: false });
       drawExtra(ecD, { animation: false });
-      out.querySelector('#pdf').addEventListener('click', printView);
+      out.querySelector('#pdf').addEventListener('click', function () { savePdf('MDD-' + range[0] + '_' + range[1] + '.pdf'); });
     });
   }
 
