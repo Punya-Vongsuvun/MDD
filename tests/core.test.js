@@ -157,4 +157,20 @@ t('extra (Daily Checklist): 8 items, verbatim labels, numbers only, statuses cou
   assert.strictEqual(C.summarize(Q, rows.slice(2), [], '2026-12-01', '2026-12-31').extra, null);
   assert.strictEqual(C.summarize(Q, rows, [], '2026-12-01', '2026-12-31').dailyStats.mean, 9); // ไม่รวมกับคะแนนรายวัน
 });
+t('next9q dueDate, weekStart, visitRounds, diff1', () => {
+  const as = [{ type: '9q', date: '2026-12-20', at: '2026-12-20T09:00:00Z', total: 3 }];
+  assert.strictEqual(C.next9q(Q, as, '2026-12-23').dueDate, '2027-01-03');
+  assert.strictEqual(C.next9q(Q, [], '2026-12-23').dueDate, null);
+  assert.strictEqual(C.weekStart('2026-12-23'), '2026-12-21'); // พุธ → จันทร์
+  assert.strictEqual(C.weekStart('2026-12-21'), '2026-12-21');
+  assert.strictEqual(C.weekStart('2027-01-03'), '2026-12-28'); // อาทิตย์ ข้ามปี
+  assert.deepStrictEqual(C.visitRounds([], '2026-10-01', '2026-12-23'), []);
+  assert.deepStrictEqual(C.visitRounds(['2026-12-10', '2026-11-10', '2026-11-10'], '2026-10-01', '2026-12-23'), [
+    { n: 0, from: '2026-10-01', to: '2026-11-09' }, { n: 1, from: '2026-11-10', to: '2026-12-09' }, { n: 2, from: '2026-12-10', to: '2026-12-23' }]);
+  // นัดในอนาคต: รอบปัจจุบันนับถึงวันนี้ และยังไม่มีรอบของนัดนั้น
+  assert.deepStrictEqual(C.visitRounds(['2026-12-10', '2027-01-15'], null, '2026-12-23'), [{ n: 1, from: '2026-12-10', to: '2026-12-23' }]);
+  assert.strictEqual(C.diff1(10, 7.25), -2.7); // 7.3 − 10
+  assert.strictEqual(C.diff1(5, 5.04), 0);
+  assert.strictEqual(C.diff1(null, 5), null);
+});
 console.log(pass + ' tests passed');

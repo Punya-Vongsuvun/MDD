@@ -392,6 +392,75 @@ async function seed(page, daily, assessments, meta) {
     await ctx.close();
   }
 
+  // ===== 3.1) วันที่ต้องตอบ 9Q, ติดตามรายวัน/รายสัปดาห์/เลือกช่วงเอง, เปรียบเทียบรอบพบหมอ =====
+  {
+    const { ctx, page, errs } = await newApp(browser, { time: '2026-12-23T09:00:00' });
+    await page.goto(ORIGIN + '/'); await wait(page, 400);
+    const q9 = (date, total, label) => ({ type: '9q', date, at: date + 'T09:00:00Z', total, level: 'mild', label, helpCard: false, severe: false });
+    const med = (taken) => [{ id: 'm1', name: 'ยา ก', mg: 20, count: 1, time: '08:00', taken }];
+    await seed(page, [
+      mkDaily('2026-10-20', 30), mkDaily('2026-11-12', 25, { meds: med(true), extra: { S07: 5, X01: 1 } }), mkDaily('2026-11-13', 21, { meds: med(false), helpCard: true }),
+      mkDaily('2026-12-15', 15), mkDaily('2026-12-21', 12, { meds: med(true), extra: { S07: 7.5, X01: 0 } }), mkDaily('2026-12-22', 14)
+    ], [q9('2026-11-14', 12, 'น้อย'), q9('2026-12-16', 8, 'น้อย')], { onboarded: true, startDate: '2026-10-01' });
+    const txt = () => page.textContent('#view');
+    await page.goto(ORIGIN + '/#/home'); await page.reload(); await wait(page, 500);
+    ok((await page.textContent('.tint-lav')).includes('วันที่ต้องตอบ 30 ธันวาคม 2569'), 'home: 9Q due date = last + 14 days');
+    await page.screenshot({ path: OUT + '/20-home-9q-date.png', fullPage: true });
+
+    await page.goto(ORIGIN + '/#/track'); await wait(page, 600);
+    await page.locator('#modeSeg [data-v="day"]').click(); await wait(page, 400);
+    ok(await page.inputValue('#stDate') === '2026-12-22' && (await txt()).includes('14 / 45'), 'track day: opens on latest day (yesterday)');
+    ok(await page.locator('#stNext').isDisabled(), 'track day: cannot go past yesterday');
+    await page.locator('#stPrev').click(); await wait(page, 400);
+    ok((await txt()).includes('12 / 45') && (await txt()).includes('7 ชม. 30 นาที') && (await txt()).includes('ยา ก'), 'track day: previous day shows score, extra, meds');
+    ok(!(await txt()).includes('9Q ข้อ 9') && await page.locator('canvas:not(.jelly canvas)').count() === 0, 'track day: no 9Q result/chart');
+    await page.screenshot({ path: OUT + '/21-track-day.png', fullPage: true }); await noOverflow(page, 'track day');
+    await page.fill('#stDate', '2026-12-01'); await wait(page, 400);
+    ok((await txt()).includes('ไม่มีบันทึกของวันที่เลือก'), 'track day: empty day');
+
+    await page.locator('#modeSeg [data-v="week"]').click(); await wait(page, 500);
+    ok((await txt()).includes('2 / 7 วัน') && await page.locator('table.week tr').count() === 11, 'track week: current week, 9 items + total');
+    ok(JSON.stringify(await page.locator('table.week .sum td').allTextContents()) === JSON.stringify(['รวม', '12', '14', '–', '–', '–', '–', '–']), 'track week: totals under correct weekday');
+    ok(await page.locator('#view .tint-lav').count() === 0, 'track week: no 9Q card when not done that week');
+    await page.locator('#stPrev').click(); await wait(page, 500);
+    ok((await page.textContent('#view .tint-lav')).includes('8/27'), 'track week: 9Q shown in the week it was done');
+    await page.screenshot({ path: OUT + '/22-track-week.png', fullPage: true }); await noOverflow(page, 'track week');
+
+    await page.locator('#modeSeg [data-v="range"]').click(); await wait(page, 400);
+    await page.locator('#rangeSeg [data-v="custom"]').click(); await wait(page, 400);
+    await page.fill('#tFrom', '2026-11-01'); await page.fill('#tTo', '2026-11-30'); await page.locator('#tGo').click(); await wait(page, 500);
+    ok((await txt()).includes('1 พฤศจิกายน 2569 – 30 พฤศจิกายน 2569'), 'track custom range applied');
+    await page.screenshot({ path: OUT + '/23-track-custom.png', fullPage: true }); await noOverflow(page, 'track custom');
+    await page.fill('#tFrom', '2026-12-10'); await page.locator('#tGo').click(); await wait(page, 300);
+    ok((await page.textContent('.sheet')).includes('ช่วงวันที่ไม่ถูกต้อง'), 'track custom: from > to rejected');
+    await page.locator('.sheet [data-v="ok"]').click();
+
+    await page.goto(ORIGIN + '/#/doctor'); await wait(page, 500);
+    await page.locator('#docSeg [data-v="compare"]').click(); await wait(page, 500);
+    ok(page.url().endsWith('#/doctor/compare') && await page.locator('.tabbar a[aria-current]').getAttribute('data-tab') === 'doctor', 'compare: submenu under doctor tab');
+    for (const d of ['2026-12-10', '2026-11-10']) { await page.fill('#vDate', d); await page.locator('#vAdd').click(); await wait(page, 500); }
+    ok(await page.locator('.pick').count() === 3 && await page.locator('.pick input:checked').count() === 2, 'compare: 2 visits → 3 rounds, latest 2 selected');
+    const row = (label, k) => page.evaluate(([label, k]) => { const r = [...document.querySelectorAll('table.cmp tr')].filter(x => x.cells[0].innerText.startsWith(label))[k || 0]; return r && [...r.cells].slice(1).map(c => c.innerText.replace(/\s+/g, ' ')); }, [label, k]);
+    ok(JSON.stringify(await row('เฉลี่ย')) === '["23","13.7 −9.3 (ลดลง)"]', 'compare: daily mean + diff ' + JSON.stringify(await row('เฉลี่ย')));
+    ok(JSON.stringify(await row('ครั้งล่าสุด')) === '["12 น้อย","8 น้อย −4 (ลดลง)"]', 'compare: last 9Q ' + JSON.stringify(await row('ครั้งล่าสุด')));
+    ok(JSON.stringify(await row('จำนวนวัน')) === '["1 วัน","0 วัน"]', 'compare: risk days');
+    ok(JSON.stringify(await row('ยา ก')) === '["กินแล้ว 1 วัน ไม่ได้กิน 1 วัน","กินแล้ว 1 วัน ไม่ได้กิน 0 วัน"]', 'compare: meds');
+    ok((await txt()).includes('+2.5 (เพิ่มขึ้น)'), 'compare: extra S07 mean diff');
+    await page.screenshot({ path: OUT + '/24-compare.png', fullPage: true }); await noOverflow(page, 'compare 2');
+    await page.locator('.pick input').first().check(); await wait(page, 200);
+    ok(await page.locator('table.cmp tr').first().locator('th').count() === 4, 'compare: 3 rounds selectable');
+    await noOverflow(page, 'compare 3');
+    await page.locator('.pick input').nth(0).uncheck(); await page.locator('.pick input').nth(1).uncheck(); await wait(page, 200);
+    ok((await page.textContent('#cOut')).includes('เลือกอย่างน้อย 2 รอบ'), 'compare: needs 2 rounds');
+    await page.reload(); await wait(page, 600);
+    ok(await page.locator('#vList tr').count() === 2, 'compare: visits persist after reload');
+    ok((await page.evaluate(() => DB.exportAll())).meta.some(m => m.key === 'visits'), 'compare: visits included in backup');
+    await page.locator('#vList [data-del]').first().click(); await wait(page, 500);
+    ok(await page.locator('#vList tr').count() === 1, 'compare: delete visit');
+    ok(errs.length === 0, 'flow 3.1: no console errors ' + JSON.stringify(errs));
+    await ctx.close();
+  }
+
   // ===== 4) ลดการเคลื่อนไหว =====
   {
     const { ctx, page } = await newApp(browser);
