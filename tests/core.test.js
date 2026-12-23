@@ -245,4 +245,16 @@ t('meds: slots expand to one row per dose, old clock times kept', () => {
   assert.deepStrictEqual(C.medSummary([day(true, false), day(true, true)]), [
     { name: 'A', mg: 20, count: 1, slot: 'am', taken: 2, notTaken: 0 }, { name: 'A', mg: 20, count: 1, slot: 'bed', taken: 1, notTaken: 1 }]);
 });
+t('notes and questions: share flag, merge edits, open list, visit alert count', () => {
+  const rows = [{ date: '2026-12-02', note: { text: 'b', share: true } }, { date: '2026-12-01', note: { text: 'a', share: false } }, { date: '2026-12-03' }];
+  assert.deepStrictEqual(C.notesOf(rows).map(x => x.text), ['a', 'b']);
+  assert.deepStrictEqual(C.notesOf(rows, true), [{ date: '2026-12-02', text: 'b', share: true }]);
+  const list = [{ id: '1', date: '2026-12-01', text: 'x', asked: null, answer: '' }, { id: '2', date: '2026-12-01', text: 'y', asked: null, answer: '' }, { id: '3', date: '2026-11-01', text: 'z', asked: '2026-11-05', answer: 'ok' }];
+  const m = C.mergeQuestions(list, [{ id: '1', text: ' x2 ' }, { id: '2', text: ' ' }, { text: 'new' }, { text: '' }], '2026-12-02', 'q');
+  assert.deepStrictEqual(m, [{ id: '1', date: '2026-12-01', text: 'x2', asked: null, answer: '' }, list[2], { id: 'q-2', date: '2026-12-02', text: 'new', asked: null, answer: '' }]);
+  assert.strictEqual(list[0].text, 'x');
+  assert.deepStrictEqual(C.openQuestions(m).map(q => q.id), ['1', 'q-2']);
+  const v = C.alerts(Q, { daily: [], assessments: [], visits: ['2026-12-03'], questions: m }, '2026-12-02').filter(a => a.kind === 'visit')[0];
+  assert.strictEqual(v.asks, 2);
+});
 console.log(pass + ' tests passed');

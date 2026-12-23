@@ -201,6 +201,32 @@
   }
   function hasExtra(rows) { return rows.some(function (r) { return r.extra && Object.keys(r.extra).length; }); }
 
+  // ---------- โน้ตของวัน และคำถามถึงหมอ ----------
+  // โน้ต: daily.note = { text, share } (share = ให้หมอเห็นในรายงาน); คำถาม: meta 'questions' = [{ id, date, text, asked: วันที่ถาม|null, answer }]
+  function notesOf(rows, sharedOnly) {
+    return rows.filter(function (r) { return r.note && r.note.text && (!sharedOnly || r.note.share === true); })
+      .map(function (r) { return { date: r.date, text: r.note.text, share: r.note.share === true }; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  }
+  function openQuestions(list) {
+    return (list || []).filter(function (q) { return !q.asked; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  }
+  // รวมคำถามที่แก้ในแบบรายวัน: มี id = แก้ข้อเดิม (ลบข้อความหมด = ลบข้อ), ไม่มี id = ข้อใหม่ของวันนั้น; ข้ออื่นไม่เปลี่ยน
+  function mergeQuestions(list, edits, date, newId) {
+    var by = {}; edits.forEach(function (e) { if (e.id) by[e.id] = e.text.trim(); });
+    var out = [];
+    (list || []).forEach(function (q) {
+      if (by[q.id] === undefined) { out.push(q); return; }
+      if (!by[q.id]) return;
+      var c = {}; for (var k in q) c[k] = q[k];
+      c.text = by[q.id]; out.push(c);
+    });
+    edits.forEach(function (e, i) {
+      if (!e.id && e.text.trim()) out.push({ id: newId + '-' + i, date: date, text: e.text.trim(), asked: null, answer: '' });
+    });
+    return out;
+  }
+
   // ---------- ข้อมูลช่วงเวลา ----------
   function riskDays(assessments, from, to, daily) {
     var out = {};
@@ -233,6 +259,7 @@
       q8: q8, q8Stats: st(q8),
       meds: medSummary(d),
       extra: hasExtra(d) ? extraSummary(Q, d) : null,
+      notes: notesOf(d),
       risk: riskDays(assessments, from, to, d)
     };
   }
@@ -321,7 +348,7 @@
     var done = as.some(function (a) { return a.type === '8q' && (a.linkedTo === last.id || a.at > last.at); });
     return done ? null : last;
   }
-  // d: { daily, assessments, meds, visits, startDate, lastBackup, off } → ข้อมูลล้วน ข้อความอยู่ใน app.js
+  // d: { daily, assessments, meds, visits, questions, startDate, lastBackup, off } → ข้อมูลล้วน ข้อความอยู่ใน app.js
   function alerts(Q, d, todayKey) {
     var out = [], last = dailyRecordDate(Q, todayKey), off = d.off || [];
     var p8 = pending8q(Q, d.assessments);
@@ -348,7 +375,7 @@
     if (part.length) out.push({ kind: 'part', days: part, off: part.map(function (x) { return 'part:' + x.date; }) });
     (d.visits || []).forEach(function (v) {
       var n = diffDays(todayKey, v), key = 'visit:' + v;
-      if ((n === 0 || n === 1) && off.indexOf(key) < 0) out.push({ kind: 'visit', date: v, days: n, off: [key] });
+      if ((n === 0 || n === 1) && off.indexOf(key) < 0) out.push({ kind: 'visit', date: v, days: n, asks: openQuestions(d.questions).length, off: [key] });
     });
     var first = d.daily.map(function (r) { return r.date; }).concat(d.assessments.map(function (a) { return a.date; })).sort()[0];
     var from = d.lastBackup || first;
@@ -405,6 +432,7 @@
     scoreDaily: scoreDaily, score9q: score9q, needs8q: needs8q, items8q: items8q, score8q: score8q,
     stats: stats, round1: round1, compare: compare, summarize: summarize, riskDays: riskDays,
     monthlyReport: monthlyReport, pendingMonths: pendingMonths, next9q: next9q,
+    notesOf: notesOf, openQuestions: openQuestions, mergeQuestions: mergeQuestions,
     weekStart: weekStart, visitRounds: visitRounds, diff1: diff1, avg7: avg7,
     missingDaily: missingDaily, canFillDaily: canFillDaily, dailyErrors: dailyErrors, pending8q: pending8q, alerts: alerts, alertCount: alertCount,
     BACKUP_FORMAT: BACKUP_FORMAT, validateBackup: validateBackup

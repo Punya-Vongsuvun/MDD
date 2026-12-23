@@ -97,8 +97,8 @@
   // ---------- กระดิ่งแจ้งเตือน ----------
   var ERR_TEXT = { range: 'มีข้อที่คะแนนอยู่นอกช่วงที่กำหนด', total: 'คะแนนรวมไม่ตรงกับผลบวกของแต่ละข้อ', future: 'วันที่ของข้อมูลยังมาไม่ถึง ตรวจวันที่ของเครื่อง', hours: 'ชั่วโมงหลับอยู่นอก 0–24' };
   function loadAlerts() {
-    return Promise.all([DB.all('daily'), DB.all('assessments'), DB.getMeta('meds', []), DB.getMeta('visits', []), DB.getMeta('startDate', null), DB.getMeta('lastBackup', null), DB.getMeta('alertsOff', [])]).then(function (r) {
-      return C.alerts(Q, { daily: r[0], assessments: r[1], meds: r[2], visits: r[3], startDate: r[4], lastBackup: r[5], off: r[6] }, today());
+    return Promise.all([DB.all('daily'), DB.all('assessments'), DB.getMeta('meds', []), DB.getMeta('visits', []), DB.getMeta('startDate', null), DB.getMeta('lastBackup', null), DB.getMeta('alertsOff', []), DB.getMeta('questions', [])]).then(function (r) {
+      return C.alerts(Q, { daily: r[0], assessments: r[1], meds: r[2], visits: r[3], startDate: r[4], lastBackup: r[5], off: r[6], questions: r[7] }, today());
     });
   }
   function alertView(a) {
@@ -115,7 +115,7 @@
       case 'part':
         var ex = a.days.some(function (x) { return x.extra; }), md = a.days.some(function (x) { return x.meds; });
         return { tag: 'กรอกไม่ครบ', c: 'blue', title: 'แบบรายวัน ' + a.days.length + ' วัน', text: [ex ? 'บันทึกเพิ่มเติมตอบไม่ครบทุกข้อ (ไม่บังคับ)' : '', md ? 'ยังไม่ได้บันทึกยาของวันนี้' : ''].filter(Boolean).join(' · ') + ' · กดวันที่เพื่อกรอกต่อ', links: a.days.map(function (x) { return [dayName(x.date), '#/quiz/daily/' + x.date + '/more']; }) };
-      case 'visit': return { tag: 'นัดหมาย', c: 'blue', title: a.days ? 'พรุ่งนี้พบหมอ' : 'วันนี้พบหมอ', text: thaiDate(a.date), links: [['เปิดสรุปให้แพทย์', '#/doctor']] };
+      case 'visit': return { tag: 'นัดหมาย', c: 'blue', title: a.days ? 'พรุ่งนี้พบหมอ' : 'วันนี้พบหมอ', text: thaiDate(a.date) + (a.asks ? ' · มีคำถามที่ยังไม่ได้ถาม ' + a.asks + ' ข้อ' : ''), links: [['เปิดสรุปให้แพทย์', '#/doctor']].concat(a.asks ? [['ดูคำถามถึงหมอ', '#/doctor/questions']] : []) };
       default: return { tag: 'สำรองข้อมูล', c: 'blue', title: a.last ? 'ไม่ได้สำรองข้อมูลเกิน 30 วัน' : 'ยังไม่เคยสำรองข้อมูล', text: (a.last ? 'ครั้งล่าสุด ' + thaiDate(a.last) + ' · ' : '') + 'ข้อมูลอยู่ในเครื่องนี้เท่านั้น', links: [['ไปหน้าตั้งค่า', '#/settings']] };
     }
   }
@@ -281,6 +281,7 @@
   // ---------- หน้าตอบคำถาม ----------
   var MED_STEP = { id: '__meds', meds: true };  // ขั้นบันทึกยา ต่อท้ายแบบรายวัน (มีเมื่อตั้งรายการยาไว้)
   var EXTRA_STEP = { id: '__extra', extra: true };  // บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว) ทุกข้อในหน้าเดียว ต่อจากข้อ 9
+  var NOTE_STEP = { id: '__note' };  // โน้ตของวัน + คำถามถึงหมอ (ไม่บังคับ) หน้าสุดท้ายของแบบรายวัน
   // แบบรายวันของวันไหน: ปกติ = วันนี้, กรอกย้อนหลัง/แก้ไข = วันที่เลือก
   function recDate() { return (session && session.rec) || C.dailyRecordDate(Q, today()); }
   // กรอกย้อนหลัง: ระบุวันที่แทนคำว่า "วันนี้" (ผู้ใช้ยืนยัน)
@@ -301,7 +302,7 @@
     var ins = Q.instruments[session.type];
     if (session.type === 'daily') {
       var list = Q.instruments.extra ? ins.items.concat([EXTRA_STEP]) : ins.items.slice();
-      return session.meds && session.meds.length ? list.concat([MED_STEP]) : list;
+      return (session.meds && session.meds.length ? list.concat([MED_STEP]) : list).concat([NOTE_STEP]);
     }
     return session.type === '8q' ? C.items8q(Q, session.answers) : ins.items;
   }
@@ -312,7 +313,7 @@
     var opts = item.options || ins.options;
     return opts.map(function (o) { return { v: o.key, n: item.scores[o.key], label: o.label }; });
   }
-  // date: กรอกย้อนหลัง/แก้ไขของวันนั้น, part: 'more' = ไปที่บันทึกเพิ่มเติมเลย, 'meds' = ไปที่บันทึกยาเลย
+  // date: กรอกย้อนหลัง/แก้ไขของวันนั้น, part: 'more' = ไปที่บันทึกเพิ่มเติมเลย, 'meds' = ไปที่บันทึกยาเลย, 'note' = ไปที่โน้ตเลย
   function vQuiz(type, date, part) {
     var cur = C.dailyRecordDate(Q, today()), forDate = type === 'daily' && date && date !== cur ? date : null;
     if (type === 'daily' && session && session.type === 'daily' && (session.rec !== (forDate || cur) || part)) session = null;
@@ -330,7 +331,7 @@
       if (type === 'daily') {
         session.extra = {};
         var rec = recDate();
-        return Promise.all([DB.get('daily', rec), DB.getMeta('meds', [])]).then(function (x) {
+        return Promise.all([DB.get('daily', rec), DB.getMeta('meds', []), DB.getMeta('questions', [])]).then(function (x) {
           var r = x[0];
           // ย้อนหลังได้ 7 วัน; เก่ากว่านั้นเปิดได้เฉพาะรายการที่ข้อมูลผิด
           if (forDate && !C.canFillDaily(Q, forDate, today()) && !(r && forDate < today() && C.dailyErrors(Q, r, today()).length)) { session = null; go('#/home'); return; }
@@ -339,12 +340,15 @@
             session.existing = r;
             if (r.extra) for (var ek in r.extra) session.extra[ek] = r.extra[ek];
           }
+          session.note = { text: (r && r.note && r.note.text) || '', share: !!(r && r.note && r.note.share) };
+          session.asks = C.openQuestions(x[2]).filter(function (q) { return q.date === rec; }).map(function (q) { return { id: q.id, text: q.text }; });
           var saved = r && r.meds && r.meds.length;
           session.meds = (saved ? r.meds : C.medRows(x[1])).map(function (m) {
             return medCopy(m, saved ? m.taken : null);
           });
           if (part === 'more' && session.existing) session.idx = Q.instruments.daily.items.length;
-          if (part === 'meds' && session.existing && session.meds.length) session.idx = sessionItems().length - 1;
+          if (part === 'meds' && session.existing && session.meds.length) session.idx = sessionItems().indexOf(MED_STEP);
+          if (part === 'note' && session.existing) session.idx = sessionItems().indexOf(NOTE_STEP);
           renderQuiz();
         });
       }
@@ -393,7 +397,8 @@
     var walker = view.querySelector('#qWalker');
     walker.style.left = pct + '%';
     if (!fresh) J.nudge(walker.querySelector('.jelly'));
-    if (item.meds) { renderMedStep(items.length); window.scrollTo(0, 0); return; }
+    if (item === NOTE_STEP) { renderNoteStep(items.length); window.scrollTo(0, 0); return; }
+    if (item.meds) { renderMedStep(session.idx + 1, items.length); window.scrollTo(0, 0); return; }
     if (item.extra) { renderExtraStep(session.idx + 1, items.length); window.scrollTo(0, 0); return; }
     var stem = ins.stem ? '<p class="muted q-side">' + esc(item.recall === 'night' ? nightText(ins.nightStem) : dayText(ins.stem)) + '</p>' : '';
     if (session.type === 'daily' && !session.forDate) stem = '<p class="muted small q-side">ข้อมูลของ ' + esc(thaiDate(recDate())) + '</p>' + stem;
@@ -458,7 +463,12 @@
       if (s.existing ? s.existing.backfill : s.forDate) row.backfill = true;
       if (s.extra && Object.keys(s.extra).length) row.extra = s.extra;
       if (s.meds && s.meds.length) row.meds = s.meds.map(function (m) { return medCopy(m, m.taken); });
-      p = DB.put('daily', row).then(function () { return refreshReports(rec); }).then(function () { lastResult = { daily: row }; return '#/result'; });
+      if (s.note && s.note.text.trim()) row.note = { text: s.note.text.trim(), share: s.note.share };
+      p = DB.put('daily', row).then(function () { return DB.getMeta('questions', []); })
+        .then(function (list) { return s.asks.length ? DB.setMeta('questions', C.mergeQuestions(list, s.asks, rec, 'q' + Date.now())) : null; })
+        .then(function () { return refreshReports(rec); }).then(function () {
+          lastResult = { daily: row, asks: s.asks.filter(function (q) { return q.text.trim(); }) }; return '#/result';
+        });
     } else if (s.type === '9q') {
       var r9 = C.score9q(Q, s.answers);
       var a9 = { type: '9q', date: t, at: now, answers: s.answers, total: r9.total, level: r9.level, label: r9.label, helpCard: r9.helpCard, severe: r9.severe };
@@ -498,7 +508,8 @@
         '<section class="card"><div class="row"><span>คะแนนรวม</span><span class="big-num">' + r.daily.total + '<small> / ' + Q.instruments.daily.totalScoreRange[1] + '</small></span></div>' +
         '<p class="muted small">' + esc(Q.instruments.daily.interpretationNote) + '</p></section>' +
         (r.daily.extra ? '<section class="card"><h3>' + esc(Q.instruments.extra.name) + '</h3>' + extraDayRows(r.daily.extra) + '</section>' : '') +
-        (r.daily.meds ? '<section class="card"><h3>บันทึกยา</h3>' + medDayRows(r.daily.meds) + '</section>' : '') + sourceBlock('daily') +
+        (r.daily.meds ? '<section class="card"><h3>บันทึกยา</h3>' + medDayRows(r.daily.meds) + '</section>' : '') + noteCard(C.notesOf([r.daily])) +
+        (r.asks && r.asks.length ? '<section class="card"><h3>คำถามถึงหมอ</h3>' + r.asks.map(function (q) { return '<div class="note-row">' + textLines(q.text) + '</div>'; }).join('') + '</section>' : '') + sourceBlock('daily') +
         (r.daily.extra ? sourceBlock('extra') : '');
       help = help || r.daily.helpCard;
     }
@@ -561,10 +572,10 @@
   }
   // ตอบของวันนี้: ยาก่อนนอนเว้นไว้ก่อนได้ (กระดิ่งเตือนให้กลับมาติ๊ก); วันที่ผ่านแล้วต้องติ๊กครบ
   function canSkip(m) { return m.slot === 'bed' && !session.forDate; }
-  function renderMedStep(n) {
+  function renderMedStep(n, total) {
     var rec = recDate();
     var body = view.querySelector('#qBody');
-    body.innerHTML = '<p class="qcount q-side">บันทึกยา · ข้อ ' + n + ' / ' + n + '</p>' +
+    body.innerHTML = '<p class="qcount q-side">บันทึกยา · ข้อ ' + n + ' / ' + total + '</p>' +
       '<div class="qtext q-side">' + esc(dayText('ยาที่กินวันนี้')) + '</div><p class="muted q-side">' + esc(thaiDate(rec)) + '</p>' +
       medGroups(session.meds).map(function (g) {
         return '<div class="card med-card"><div class="med-name">' + esc(g[0].m.name) + '</div>' + g.map(function (x) {
@@ -581,7 +592,7 @@
               '<div class="field"><label>' + medWhen(m) + ' จำนวน (เม็ด)</label><input type="number" inputmode="decimal" min="0" step="any" data-k="count" value="' + esc(m.count) + '"></div></div>';
           }).join('') + '</details></div>';
       }).join('') +
-      '<button class="btn" id="medSave">บันทึก</button><p class="muted small" id="medHint" style="text-align:center"></p>' + disclaimer() + '<div class="quiz-pad"></div>';
+      '<button class="btn" id="medSave">ถัดไป</button><p class="muted small" id="medHint" style="text-align:center"></p>' + disclaimer() + '<div class="quiz-pad"></div>';
     var save = body.querySelector('#medSave'), hint = body.querySelector('#medHint');
     function refresh() {
       var left = session.meds.filter(function (m) { return m.taken === null && !canSkip(m); }).length;
@@ -613,8 +624,44 @@
         });
       });
     });
-    save.addEventListener('click', function () { if (!save.disabled) finishQuiz(); });
+    save.addEventListener('click', function () { if (save.disabled) return; session.idx++; renderQuiz(); });
     refresh();
+  }
+
+  // ---------- โน้ตของวัน + คำถามถึงหมอ (ข้อความที่ผู้ใช้พิมพ์เอง แสดงตามที่พิมพ์ ไม่ตีความ) ----------
+  function textLines(t) {  // 1 บรรทัด = 1 กล่อง เพื่อให้ PDF แบ่งหน้าระหว่างบรรทัดได้
+    return '<div class="note-text">' + String(t).split('\n').map(function (l) { return '<div>' + (l.trim() ? esc(l) : '&nbsp;') + '</div>'; }).join('') + '</div>';
+  }
+  function noteCard(notes, edit) {
+    if (!notes.length && !edit) return '';
+    return '<section class="card"><h3>โน้ตของวัน</h3>' + notes.map(function (x) {
+      return '<div class="note-row"><p class="muted small">' + esc(thaiDate(x.date)) + ' · ' + (x.share ? 'ให้หมอเห็น' : 'เห็นเฉพาะในแอป') + '</p>' + textLines(x.text) + '</div>';
+    }).join('') + (edit ? '<a class="btn light" id="noteEdit" href="' + edit + '">' + (notes.length ? 'แก้โน้ต' : 'เขียนโน้ต') + '</a>' : '') + '</section>';
+  }
+  function area(attrs, val) { return '<textarea rows="3" maxlength="5000" ' + attrs + '>\n' + esc(val) + '</textarea>'; }
+  function renderNoteStep(n) {
+    var body = view.querySelector('#qBody'), s = session;
+    if (!s.asks.length) s.asks.push({ text: '' });
+    body.innerHTML = '<p class="qcount q-side">โน้ต (ไม่บังคับ) · ข้อ ' + n + ' / ' + n + '</p>' +
+      '<div class="qtext q-side">' + (s.forDate ? 'โน้ตของวันที่เลือก' : 'โน้ตของวันนี้') + '</div><p class="muted q-side">ข้อมูลของ ' + esc(thaiDate(recDate())) + ' · เว้นว่างแล้วกดบันทึกได้เลย</p>' +
+      '<div class="card field"><label for="nText">เหตุการณ์หรืออาการที่อยากบันทึก</label>' + area('id="nText"', s.note.text) +
+      '<label class="pick"><input type="checkbox" id="nShare"' + (s.note.share ? ' checked' : '') + '><span><b>ให้หมอเห็น</b><br><span class="muted small">ติ๊ก = แสดงในสรุปให้แพทย์และสรุปรายเดือน รวมทั้งไฟล์ PDF</span></span></label></div>' +
+      '<div class="card field"><label>อยากถามหมอ</label><div id="nAsks" class="stack"></div><button class="btn light" id="nAdd">+ เพิ่มอีกคำถาม</button>' +
+      '<p class="muted small">คำถามที่ยังไม่ได้ถามจะแสดงในสรุปให้แพทย์และไฟล์ PDF จนกว่าจะติ๊กว่าถามแล้ว</p></div>' +
+      '<button class="btn" id="nSave">บันทึก</button>' + disclaimer() + '<div class="quiz-pad"></div>';
+    var box = body.querySelector('#nAsks');
+    function addArea(q, i) {
+      var d = document.createElement('div');
+      d.innerHTML = area('aria-label="คำถามที่ ' + (i + 1) + '"', q.text);
+      var t = d.firstChild; box.appendChild(t);
+      t.addEventListener('input', function () { q.text = t.value; });
+      return t;
+    }
+    s.asks.forEach(addArea);
+    body.querySelector('#nText').addEventListener('input', function (e) { s.note.text = e.target.value; });
+    body.querySelector('#nShare').addEventListener('change', function (e) { s.note.share = e.target.checked; });
+    body.querySelector('#nAdd').addEventListener('click', function () { var q = { text: '' }; s.asks.push(q); addArea(q, s.asks.length - 1).focus(); });
+    body.querySelector('#nSave').addEventListener('click', finishQuiz);
   }
 
   // ---------- บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว จากไฟล์ Daily Checklist ของผู้ใช้) ----------
@@ -828,6 +875,7 @@
         if (r.meds && r.meds.length) {
           h += '<section class="card"><h3>บันทึกยา</h3>' + medDayRows(r.meds) + '</section>';
         }
+        h += noteCard(C.notesOf([r]), C.canFillDaily(Q, r.date, today()) ? '#/quiz/daily/' + r.date + '/note' : '');
       }
       view.innerHTML = h + sourceBlock('daily') + (r && r.extra && Object.keys(r.extra).length ? sourceBlock('extra') : '') + disclaimer();
       bindMode();
@@ -865,7 +913,7 @@
       });
       var ec = extraCards(S.extra, range, 'wX');
       var sets = [{ type: 'daily', id: 'wD', points: S.daily, range: range }];
-      view.innerHTML = h + (S.daily.length ? chartCard('daily', S.daily, range, 'wD') : '') + medCard(S.meds) + ec.html +
+      view.innerHTML = h + (S.daily.length ? chartCard('daily', S.daily, range, 'wD') : '') + medCard(S.meds) + ec.html + noteCard(S.notes) +
         sourceBlock('daily') + (ec.html ? sourceBlock('extra') : '') + (S.q9.length ? sourceBlock('9q') : '') + (S.q8.length ? sourceBlock('8q') : '') + disclaimer();
       drawCharts(sets); drawExtra(ec);
       bindMode();
@@ -900,7 +948,7 @@
         (trackRange === 'custom' ? '<section class="card"><div class="fields"><div class="field"><label for="tFrom">ตั้งแต่</label><input type="date" id="tFrom" value="' + from + '" max="' + t + '"></div>' +
           '<div class="field"><label for="tTo">ถึง</label><input type="date" id="tTo" value="' + to + '" max="' + t + '"></div></div><button class="btn" id="tGo">แสดง</button></section>' : '') +
         '<p class="muted small" style="margin-top:8px;text-align:center">' + esc(thaiDate(from)) + ' – ' + esc(thaiDate(to)) + '</p>' +
-        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(S.meds) + ecT.html + disclaimer();
+        sets.map(function (s) { return chartCard(s.type, s.points, s.range, s.id); }).join('') + medCard(S.meds) + ecT.html + noteCard(S.notes) + disclaimer();
       drawCharts(sets);
       drawExtra(ecT);
       bindMode();
@@ -965,11 +1013,13 @@
     }).join('') + '</table>';
   }
   function vMonthDetail(mk) {
-    return DB.get('reports', mk).then(function (r) {
+    return Promise.all([DB.get('reports', mk), DB.all('daily')]).then(function (x) {
+      var r = x[0];
       if (!r) { go('#/monthly'); return; }
       var pt = function (l) { return C.stats(l.map(function (x) { return { x: C.diffDays(mk + '-01', x.date), y: x.total }; })); };
       var rep = report({
         range: C.monthRange(mk), days: r.daysInMonth, daily: r.daily, q9: r.q9, q8: r.q8, meds: r.meds || [], extra: r.extra, risk: r.risk,
+        notes: C.notesOf(x[1].filter(function (d) { return C.monthKey(d.date) === mk; }), true),  // อ่านจากข้อมูลจริง ให้ตรงกับที่ติ๊ก "ให้หมอเห็น" ล่าสุด
         dailyStats: r.dailyStats, q9Stats: pt(r.q9), q8Stats: pt(r.q8)
       }, 'm', {
         title: 'เทียบกับ ' + thaiMonth(r.compare.prevMonth),
@@ -1007,7 +1057,7 @@
   }
 
   // ---------- รายงาน 4 กลุ่ม (ใช้ร่วมกันทั้งให้แพทย์และรายเดือน บนจอและ PDF) ----------
-  // D: {range, days, daily, q9, q8, dailyStats, q9Stats, q8Stats, meds, extra, risk}; second: การ์ด 1.2 {title, html}
+  // D: {range, days, daily, q9, q8, dailyStats, q9Stats, q8Stats, meds, extra, risk, notes (เฉพาะที่ให้หมอเห็น), questions (ที่ยังไม่ได้ถาม)}; second: การ์ด 1.2 {title, html}
   function report(D, prefix, second) {
     var I = Q.instruments, X = I.extra, sets = [];
     var none = '<p class="muted">ไม่มีข้อมูลในช่วงนี้</p>';
@@ -1015,7 +1065,7 @@
       return '<section class="grp grp-' + n + '"><div class="grp-h"><span class="grp-n">' + n + '</span><span class="grp-t">' + esc(title) + '</span>' + (note ? '<span class="grp-s">' + esc(note) + '</span>' : '') + '</div>' + body + '</section>';
     };
     var row = function (html) { return '<div class="subs">' + html + '</div>'; };  // 1 แถว = หน่วยที่ไม่ถูกตัดกลางเมื่อจัดหน้า A4
-    var card = function (no, title, body, cls) { return '<div class="card sub ' + (cls || '') + '"><h3>' + no + ' ' + esc(title) + '</h3>' + body + '</div>'; };
+    var card = function (no, title, body, cls) { return '<div class="card sub ' + (cls || '') + '"><h3>' + (no ? no + ' ' : '') + esc(title) + '</h3>' + body + '</div>'; };
     var formSet = function (type, points) {
       var id = prefix + type;
       sets.push({ id: id, draw: function (cv, o) { return CH.line(cv, Q, type, points, D.range, o); } });
@@ -1023,8 +1073,16 @@
     };
     var dir = function (t) { return '<p class="dir">' + esc(t) + '</p>'; };
 
+    // ข้อความที่ผู้ใช้พิมพ์เอง: แสดงตามที่พิมพ์
+    var texts = function (list) {
+      return '<table class="t notes">' + list.map(function (x) { return '<tr><td class="nw">' + esc(thaiShort(x.date)) + '</td><td>' + textLines(x.text) + '</td></tr>'; }).join('') + '</table>';
+    };
+    var textRows = function (no, title, list) {
+      return chunks(list, 8).map(function (l, i) { return row(card(no, title + (i ? ' (ต่อ)' : ''), texts(l), 'full')); }).join('');
+    };
+
     // 1 ภาพรวม
-    var g1 = row(card('1.1', 'สรุปคะแนน', '<p class="muted small">ตอบแบบรายวัน ' + D.daily.length + ' / ' + D.days + ' วัน</p>' +
+    var g1 = textRows('', 'คำถามถึงหมอ (ยังไม่ได้ถาม)', D.questions || []) + row(card('1.1', 'สรุปคะแนน', '<p class="muted small">ตอบแบบรายวัน ' + D.daily.length + ' / ' + D.days + ' วัน</p>' +
       '<table class="t"><tr><th>แบบประเมิน</th><th class="num">ครั้ง</th><th class="num">เฉลี่ย</th><th class="num">ต่ำสุด</th><th class="num">สูงสุด</th><th class="num">เต็ม</th></tr>' +
       statRows('รายวัน', D.dailyStats, I.daily.totalScoreRange[1]) + statRows('9Q', D.q9Stats, I['9q'].totalScoreRange[1]) + statRows('8Q', D.q8Stats, I['8q'].totalScoreRange[1]) +
       '<tr class="how"><td colspan="6"><b>วิธีอ่าน:</b> ' + DIR + '</td></tr></table>', 'full')) +
@@ -1074,7 +1132,8 @@
       (hasE ? chunks(symCards, 2).map(function (l) { return row(l.join('')); }).join('') : row(card('3.2', 'อาการ', none, 'full'))) +
       row(card('3.3', extraItem('F03').short + ' (0–4)', itemBody('F03'), 'tall') + card('3.4', 'แอลกอฮอล์', ynRows(['L05'])) +
         card('3.5', 'การกินยา', D.meds.length ? medTable(D.meds) : none) +
-        (hasE ? '<p class="muted small full">* อื่นๆ = ไม่ทราบ/ไม่สะดวกตอบ/ไม่เกี่ยวข้อง/ประเมินไม่ได้ · ตัวเลขเท่านั้น ไม่รวมคะแนนข้ามข้อ และไม่มีเกณฑ์แปลผล</p>' : ''));
+        (hasE ? '<p class="muted small full">* อื่นๆ = ไม่ทราบ/ไม่สะดวกตอบ/ไม่เกี่ยวข้อง/ประเมินไม่ได้ · ตัวเลขเท่านั้น ไม่รวมคะแนนข้ามข้อ และไม่มีเกณฑ์แปลผล</p>' : '')) +
+      textRows('3.6', 'โน้ตของวัน', D.notes || []);
 
     // 4 ภาคผนวก
     var g4 = scoreTables(D).map(function (h, i) { return row(card('4.1', 'ตารางคะแนนทั้งหมด' + (i ? ' (ต่อ)' : ''), h, 'full')); }).join('') +
@@ -1117,7 +1176,7 @@
   function vDoctor() {
     var t = today();
     if (!docRange) docRange = [C.addDays(t, -29), t];
-    view.innerHTML = pageTitle('สรุปให้แพทย์', 'pebble') + docTabs('range') + '<p class="muted no-print" style="margin-top:12px">เลือกช่วงวันที่ แล้วบันทึกเป็น PDF ขนาด A4</p>' +
+    view.innerHTML = pageTitle('สรุปให้แพทย์', 'pebble') + docTabs('range') + '<section class="card tight no-print"><a class="list-link" href="#/doctor/questions"><span><b>คำถามถึงหมอ</b><br><span class="muted small" id="askN"></span></span><span class="chev">›</span></a></section><p class="muted no-print" style="margin-top:12px">เลือกช่วงวันที่ แล้วบันทึกเป็น PDF ขนาด A4</p>' +
       '<section class="card no-print"><div class="fields"><div class="field"><label for="dFrom">ตั้งแต่</label><input type="date" id="dFrom" value="' + docRange[0] + '" max="' + t + '"></div>' +
       '<div class="field"><label for="dTo">ถึง</label><input type="date" id="dTo" value="' + docRange[1] + '" max="' + t + '"></div></div>' +
       '<button class="btn" id="dGo">สร้างสรุป</button></section><div id="dOut"></div>';
@@ -1130,11 +1189,13 @@
     return buildDoctor();
   }
   function buildDoctor() {
-    return Promise.all([DB.all('daily'), DB.all('assessments')]).then(function (r) {
+    return Promise.all([DB.all('daily'), DB.all('assessments'), DB.getMeta('questions', [])]).then(function (r) {
       charts.forEach(function (c) { c.destroy(); }); charts = [];
       var S = C.summarize(Q, r[0], r[1], docRange[0], docRange[1]);
       var range = [docRange[0], docRange[1]];
       S.range = range;
+      S.notes = C.notesOf(S.daily, true); S.questions = C.openQuestions(r[2]);
+      view.querySelector('#askN').textContent = 'ยังไม่ได้ถาม ' + S.questions.length + ' ข้อ';
       var rep = report(S, 'd', {
         title: 'แนวโน้ม (ความชันเชิงเส้น)',
         html: kv('รายวัน', trendText(S.dailyStats), '') + kv('9Q', trendText(S.q9Stats), '') + kv('8Q', trendText(S.q8Stats), '') +
@@ -1145,6 +1206,49 @@
         rep.html + '<button class="btn no-print" id="pdf">บันทึกเป็น PDF</button>';
       drawSets(rep.sets, { animation: false });
       out.querySelector('#pdf').addEventListener('click', function () { savePdf('MDD-' + range[0] + '_' + range[1] + '.pdf', rep.sets); });
+    });
+  }
+
+  // ---------- คำถามถึงหมอ (meta 'questions') ----------
+  function vQuestions() {
+    return DB.getMeta('questions', []).then(function (list) {
+      var open = C.openQuestions(list);
+      var done = list.filter(function (q) { return q.asked; }).sort(function (a, b) { return a.asked < b.asked ? 1 : a.asked > b.asked ? -1 : 0; });
+      var save = function (l) { return DB.setMeta('questions', l).then(render); };
+      var item = function (q) {
+        return '<div class="ask" data-id="' + esc(q.id) + '"><label class="pick"><input type="checkbox"' + (q.asked ? ' checked' : '') + ' aria-label="ถามแล้ว"><span class="ask-t">' + textLines(q.text) +
+          '<span class="muted small">เขียนเมื่อ ' + esc(thaiDate(q.date)) + (q.asked ? ' · ถามแล้ว ' + esc(thaiDate(q.asked)) : '') + '</span></span></label>' +
+          (q.asked ? '<div class="field"><label for="a' + esc(q.id) + '">คำตอบของหมอ (บันทึกให้อัตโนมัติ)</label>' + area('class="ask-a" id="a' + esc(q.id) + '"', q.answer || '') + '<p class="muted small ask-err" hidden>บันทึกไม่สำเร็จ</p></div>' : '') +
+          '<div class="ask-act"><button class="btn light sm" data-edit>แก้ไข</button><button class="btn light sm" data-rm>ลบ</button></div></div>';
+      };
+      view.innerHTML = '<a class="back-btn" href="#/doctor" style="display:inline-flex;align-items:center;text-decoration:none">‹ สรุปให้แพทย์</a>' + pageTitle('คำถามถึงหมอ', 'pebble') +
+        '<section class="card field"><label for="askNew">เพิ่มคำถาม</label>' + area('id="askNew"', '') + '<button class="btn" id="askAdd">เพิ่ม</button></section>' +
+        '<section class="card" id="askOpen"><h2>ยังไม่ได้ถาม ' + open.length + ' ข้อ</h2><p class="muted small">ติ๊กเมื่อถามแล้ว</p>' + open.map(item).join('') + '</section>' +
+        (done.length ? '<section class="card" id="askDone"><h2>ถามแล้ว ' + done.length + ' ข้อ</h2>' + done.map(item).join('') + '</section>' : '') + disclaimer();
+      view.querySelector('#askAdd').addEventListener('click', function () {
+        var t = view.querySelector('#askNew').value;
+        if (t.trim()) save(C.mergeQuestions(list, [{ text: t }], today(), 'q' + Date.now()));
+      });
+      view.querySelectorAll('.ask').forEach(function (el) {
+        var q = list.filter(function (x) { return x.id === el.getAttribute('data-id'); })[0];
+        el.querySelector('input').addEventListener('change', function (e) { q.asked = e.target.checked ? today() : null; save(list); });
+        var a = el.querySelector('.ask-a');
+        if (a) a.addEventListener('input', function () {
+          var err = el.querySelector('.ask-err');
+          q.answer = a.value;
+          DB.setMeta('questions', list).then(function () { err.hidden = true; }, function () { err.hidden = false; });
+        });
+        el.querySelector('[data-rm]').addEventListener('click', function () {
+          confirmSheet('ลบคำถามนี้?', q.answer ? 'คำตอบของหมอที่จดไว้จะถูกลบด้วย' : 'ลบแล้วกู้คืนไม่ได้', 'ลบ', true).then(function (y) { if (y) save(list.filter(function (x) { return x !== q; })); });
+        });
+        el.querySelector('[data-edit]').addEventListener('click', function () {
+          var box;
+          sheet('<h2>แก้ไขคำถาม</h2><div class="field">' + area('id="askEdit" aria-label="คำถาม"', q.text) + '</div><button class="btn" data-v="ok">บันทึก</button><button class="btn-text" data-v="cancel">ยกเลิก</button>', function (v) {
+            if (v === 'ok' && box.value.trim()) { q.text = box.value.trim(); save(list); }
+          });
+          box = document.getElementById('askEdit');
+        });
+      });
     });
   }
 
@@ -1379,7 +1483,7 @@
         case 'result': return vResult();
         case 'track': return vTrack();
         case 'monthly': return parts[1] ? vMonthDetail(parts[1]) : vMonthly();
-        case 'doctor': return parts[1] === 'compare' ? vCompare() : vDoctor();
+        case 'doctor': return parts[1] === 'compare' ? vCompare() : parts[1] === 'questions' ? vQuestions() : vDoctor();
         case 'settings': return vSettings();
         default: return vHome();
       }

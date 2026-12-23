@@ -28,7 +28,7 @@ body {
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
 }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 a { color: inherit; }
 
 .deco-layer { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
@@ -342,6 +342,21 @@ table.t td.num, table.t th.num { text-align: right; font-variant-numeric: tabula
 .ex-st { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #dcdce2; background: #fff; color: var(--muted); font-size: 14px; cursor: pointer; }
 .ex-st[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); font-weight: 700; }
 .ex-err { color: #c0392b; margin-top: 8px; }
+
+/* โน้ตของวัน / คำถามถึงหมอ */
+textarea { display: block; width: 100%; min-height: 96px; border-radius: 14px; border: 1px solid #dcdce2; background: #fff; padding: 10px 12px; font-size: 16px; line-height: 1.5; resize: vertical; }
+.card.field { gap: 8px; }
+.card.field label { color: var(--ink); font-size: 16px; font-weight: 800; }
+.card.field .pick { font-weight: 400; }
+.note-text { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.note-row { padding: 10px 0; }
+.note-row + .note-row, .ask + .ask { border-top: 1px solid var(--line); }
+.ask { padding: 10px 0; }
+.ask-t { min-width: 0; }
+.ask-act { display: flex; gap: 8px; margin-top: 8px; }
+.ask-act .btn { min-height: 44px; }
+table.notes td:first-child { width: 1%; padding-right: 12px; }
+.pdf-root .note-text { font-size: 12.5px; }
 
 /* ติดตามรายวัน/รายสัปดาห์ */
 .stepper { display: flex; align-items: center; gap: 10px; margin-top: 16px; }

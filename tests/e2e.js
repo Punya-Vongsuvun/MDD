@@ -96,7 +96,7 @@ async function seed(page, daily, assessments, meta) {
     ok((await page.textContent('#view')).includes('ไม่ได้มาจากงานวิจัยต้นฉบับ'), 'daily: notice that helper text is not from the source');
     ok((await page.locator('.opt').first().textContent()).includes('ไม่มีเลย') && (await page.locator('.opt').last().textContent()).includes('เป็นเกือบทั้งวัน'), 'daily: anchor labels on 1 and 5');
     ok((await page.locator('.qtext').textContent()) === 'เบื่อ ไม่สนใจอยากทำอะไร', 'daily item 1 text verbatim (9Q ข้อ 1)');
-    ok((await page.textContent('.qcount')).includes('ข้อ 1 / 10'), 'daily: 9 items + extra step');
+    ok((await page.textContent('.qcount')).includes('ข้อ 1 / 11'), 'daily: 9 items + extra + note step');
     ok((await page.textContent('#view')).includes('Torous J et al.'), 'daily: source shows Torous 2015');
     ok((await page.textContent('#view')).includes('ตามที่ผู้ใช้กำหนด ไม่ใช่ฉบับทางการของกรมสุขภาพจิต'), 'daily: official-status notice shown');
     ok(await page.locator('#qWalker .jelly').count() === 1 && await page.locator('#qPeek .jelly').count() === 1 && await page.locator('.quiz-deco').count() === 2, 'quiz (daily): 4 jellies — progress walker, peek, 2 corners');
@@ -109,7 +109,7 @@ async function seed(page, daily, assessments, meta) {
     ok(nudged === 4, 'choosing an answer → all 4 quiz jellies bounce gently (' + nudged + ')');
     await wait(page, 400);
     const w1 = await page.evaluate(() => document.getElementById('qWalker').style.left);
-    ok(w0 === '10%' && w1 === '20%', 'walker follows progress bar (' + w0 + ' → ' + w1 + ')');
+    ok(w0 === '9%' && w1 === '18%', 'walker follows progress bar (' + w0 + ' → ' + w1 + ')');
     ok(await page.locator('#qWalker .jelly').count() === 1 && await page.locator('.quiz-deco').count() === 2, 'quiz jellies persist across questions');
     // ย้อนกลับ
     await page.locator('#qBack').click(); await wait(page, 200);
@@ -117,7 +117,7 @@ async function seed(page, daily, assessments, meta) {
     await answer(page, [3, 1, 1, 1, 1, 1, 1, 1, 1]);
     // บันทึกเพิ่มเติม (แบบบันทึกส่วนตัว): ทุกข้อในหน้าเดียว ข้อความตรงกับ questions.json
     const QX = await page.evaluate(() => fetch('questions.json').then(r => r.json()).then(q => q.instruments.extra));
-    ok(await page.locator('.ex-card').count() === 8 && (await page.textContent('.qcount')).includes('ข้อ 10 / 10'), 'extra step: 8 items on one page');
+    ok(await page.locator('.ex-card').count() === 8 && (await page.textContent('.qcount')).includes('ข้อ 10 / 11'), 'extra step: 8 items on one page');
     const exTexts = await page.locator('.ex-card .ex-q').allTextContents();
     ok(JSON.stringify(exTexts) === JSON.stringify(QX.items.map(i => i.text)), 'extra step: item texts from questions.json');
     ok(QX.items.every(i => i.text === i.sourceText), 'extra: texts = Daily Checklist verbatim');
@@ -130,7 +130,7 @@ async function seed(page, daily, assessments, meta) {
     await page.locator('.ex-card[data-id="F03"] .ex-st[data-s="na"]').click();
     await page.locator('.ex-card[data-id="L05"] .ex-opt[data-v="1"]').click(); await page.locator('.ex-card[data-id="L05"] .ex-opt[data-v="1"]').click();
     ok(!(await page.locator('.sheet').count()), 'extra: M06 = 4 does not open help sheet (no extra trigger)');
-    await page.locator('#exNext').click(); await wait(page, 100);
+    await page.locator('#exNext').click(); await page.locator('#nSave').click(); await wait(page, 100);
     ok(await page.locator('.saving .jelly.is-hop').count() === 1, 'saving page: jelly hopping in center');
     await page.screenshot({ path: OUT + '/04-saving.png' });
     await wait(page, 1500);
@@ -156,7 +156,7 @@ async function seed(page, daily, assessments, meta) {
     await page.goto(ORIGIN + '/#/home'); await wait(page, 400);
     await page.locator('a[href="#/quiz/daily"]').click(); await wait(page, 400);
     ok((await page.locator('.opt[aria-pressed="true"]').getAttribute('data-v')) === '3', 'edit: previous answer pre-selected');
-    ok((await page.textContent('.qcount')).includes('ข้อ 1 / 11'), 'with meds: 9 questions + extra + med step');
+    ok((await page.textContent('.qcount')).includes('ข้อ 1 / 12'), 'with meds: 9 questions + extra + med + note step');
     for (const v of [5, 5, 5, 5, 5, 5, 5, 5]) { await page.locator(`.opt[data-v="${v}"]`).first().click(); await wait(page, 600); }
     await page.locator('.opt[data-v="2"]').first().click(); await wait(page, 500);
     ok(await page.locator('.sheet a[href="tel:1323"]').count() === 1 && await page.locator('.sheet a[href="tel:1669"]').count() === 1, 'daily item 9 = 2 → help sheet with 1323/1669 appears immediately');
@@ -173,7 +173,7 @@ async function seed(page, daily, assessments, meta) {
     await page.locator('.med-card').nth(0).locator('input[data-k="mg"]').dispatchEvent('change');
     ok((await page.locator('.med-card').nth(0).locator('.med-line').textContent()).includes('100 mg'), 'med step: dose for that day can be changed');
     await page.screenshot({ path: OUT + '/03b-med-step.png', fullPage: true });
-    await page.locator('#medSave').click(); await wait(page, 1800);
+    await page.locator('#medSave').click(); await page.locator('#nSave').click(); await wait(page, 1800);
     const dailyRows = await page.evaluate(() => DB.all('daily'));
     ok(dailyRows.length === 1 && dailyRows[0].total === 42 && dailyRows[0].date === '2026-12-07' && dailyRows[0].helpCard === true, 'same-day re-answer edits existing record (1 row, total 42, help card)');
     ok(JSON.stringify(dailyRows[0].meds.map(m => [m.name, m.mg, m.taken])) === '[["Sertraline",100,true],["Clonazepam",0.5,false]]', 'daily record stores meds ' + JSON.stringify(dailyRows[0].meds));
