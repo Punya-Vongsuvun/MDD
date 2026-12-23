@@ -70,7 +70,8 @@
     return '<div class="source"><b>' + esc(ins.name) + '</b><br>' +
       'หน่วยงาน: ' + esc(ins.publisher) + (ins.developer ? '<br>ผู้พัฒนา: ' + esc(ins.developer) : '') + '<br>' +
       'ช่วงเวลาที่ถามย้อนหลัง: ' + esc(ins.recallPeriod) + '<br>' +
-      'ที่มา: ' + esc(s.dmh_manual.title) + ' (' + esc(s.dmh_manual.publisher) + ')</div>';
+      'ที่มา: ' + esc(s.dmh_manual.title) + ' (' + esc(s.dmh_manual.publisher) + ')</div>' +
+      (ins.helperNotice ? '<div class="notice">' + esc(ins.helperNotice) + '</div>' : '');
   }
   function helpCardHtml() {
     return Q.helplines.map(function (h) {
@@ -298,7 +299,7 @@
   function optionsFor(item) {
     var ins = Q.instruments[session.type];
     if (session.type === 'daily') return ins.options.map(function (o) { return { v: o.score, n: o.score, label: o.label || o.helperLabel || '', eg: o.example }; });
-    if (session.type === '9q') return ins.options.map(function (o) { return { v: o.score, n: o.score, label: o.label }; });
+    if (session.type === '9q') return ins.options.map(function (o) { return { v: o.score, n: o.score, label: o.label, eg: o.example }; });
     var opts = item.options || ins.options;
     return opts.map(function (o) { return { v: o.key, n: item.scores[o.key], label: o.label }; });
   }

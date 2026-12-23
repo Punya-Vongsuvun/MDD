@@ -452,7 +452,8 @@ class Instance {
     if (!rect.width || rect.bottom < -rect.height || rect.top > innerHeight + rect.height) return 0; // อยู่นอกจอ ไม่วาด
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     const px = Math.max(16, Math.round(rect.width * VIEW * dpr));
-    if (this.canvas.width !== px) { this.canvas.width = px; this.canvas.height = px; }
+    // เช็กความสูงด้วย: canvas ใหม่มีขนาดเริ่มต้น 300×150 ถ้า px = 300 พอดี ความสูงจะค้างที่ 150
+    if (this.canvas.width !== px || this.canvas.height !== px) { this.canvas.width = px; this.canvas.height = px; }
     return px;
   }
   // วาดลงช่องหนึ่งของแผ่นรวม (x, y นับจากมุมซ้ายบน)
