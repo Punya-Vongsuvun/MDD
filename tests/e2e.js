@@ -146,11 +146,11 @@ async function seed(page, daily, assessments, meta) {
     await page.locator('#mAdd').click(); await wait(page, 200);
     ok((await page.textContent('.sheet')).includes('กรอกไม่ครบ'), 'meds: incomplete form rejected');
     await page.locator('.sheet [data-v="ok"]').click(); await wait(page, 300);
-    for (const m of [['Sertraline', '50', '1', '08:00'], ['Clonazepam', '0.5', '1', '21:00']]) {
-      await page.fill('#mName', m[0]); await page.fill('#mMg', m[1]); await page.fill('#mCount', m[2]); await page.fill('#mTime', m[3]);
+    for (const m of [['Sertraline', '50', '1', ''], ['Clonazepam', '0.5', '', '1']]) {
+      await page.fill('#mName', m[0]); await page.fill('#mMg', m[1]); await page.fill('#mAm', m[2]); await page.fill('#mBed', m[3]);
       await page.locator('#mAdd').click(); await wait(page, 300);
     }
-    ok((await page.textContent('#medList')).includes('Sertraline') && (await page.textContent('#medList')).includes('0.5 mg × 1 เม็ด · 21:00 น.'), 'meds: 2 meds listed');
+    ok((await page.textContent('#medList')).includes('Sertraline') && (await page.textContent('#medList')).includes('0.5 mg × 1 เม็ด · ก่อนนอน'), 'meds: 2 meds listed');
     await page.screenshot({ path: OUT + '/15a-settings-meds.png', fullPage: true });
     // ตอบซ้ำวันเดียวกัน = แก้ของเดิม + ข้อ 9 > 1 → การ์ดช่วยเหลือ + ขั้นบันทึกยา
     await page.goto(ORIGIN + '/#/home'); await wait(page, 400);

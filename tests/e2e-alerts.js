@@ -138,11 +138,61 @@ async function retina(browser) {
   const { ctx, page } = await newApp(browser, { time: '2026-12-23T09:00:00', dpr: 3 });
   await page.goto(ORIGIN + '/'); await wait(page, 400);
   await seed(page, [], [], { onboarded: true, startDate: '2026-12-22' });
-  for (const h of ['home', 'track', 'quiz/daily']) {
-    await page.goto(ORIGIN + '/#/' + h); await wait(page, 1200);
+  for (const [h, sel] of [['home', '#homeCluster .j-canvas'], ['track', '.title-jelly .j-canvas'], ['quiz/daily', '#quizRoot .j-canvas']]) {
+    await page.goto(ORIGIN + '/#/' + h); await page.locator(sel).first().waitFor({ state: 'attached' }); await wait(page, 1200);
     const c = await page.evaluate(() => [...document.querySelectorAll('.j-canvas')].map(x => x.width + 'x' + x.height));
     ok(c.length > 0 && c.every(x => x.split('x')[0] === x.split('x')[1]), '3x screen: jelly canvases square on ' + h + ' ' + [...new Set(c)]);
   }
+  await ctx.close();
+}
+
+// ยาแบบช่วง เช้า/ก่อนนอน: ตั้งค่า → ติ๊กแยกช่วง → ทุกหน้าที่แสดงยา; ยาเดิมที่เป็นนาฬิกาไม่ถูกเดาช่วง
+async function meds(browser) {
+  const { ctx, page, errs } = await newApp(browser, { time: '2027-01-02T09:00:00' });
+  await page.goto(ORIGIN + '/'); await wait(page, 400);
+  const old = (taken) => [{ id: 'x', name: 'ยาเดิม', mg: 10, count: 1, time: '08:00', taken }];
+  await seed(page, [mkDaily('2026-12-20', 9, { extra: full, meds: old(true) }), mkDaily('2026-12-30', 9, { extra: full, meds: [{ id: 'n', name: 'ยา ก', mg: 20, count: 1, slot: 'am', taken: true }, { id: 'n', name: 'ยา ก', mg: 20, count: 2, slot: 'bed', taken: false }] })],
+    [], { onboarded: true, startDate: '2026-12-01', meds: [{ id: 'x', name: 'ยาเดิม', mg: 10, count: 1, time: '08:00' }], visits: ['2026-12-01', '2026-12-25'] });
+  await page.goto(ORIGIN + '/#/settings'); await page.reload(); await page.locator('[data-slot]').waitFor();
+  ok((await page.textContent('#medList')).includes('10 mg × 1 เม็ด · 08:00 น.'), 'meds: old clock time still shown');
+  ok(await page.locator('#medSec input[type="time"]').count() === 0, 'meds: no clock input');
+  const over = await page.evaluate(() => { const c = document.querySelector('#medSec').getBoundingClientRect(); return [...document.querySelectorAll('#medSec input')].every(i => i.getBoundingClientRect().right <= c.right - 10); });
+  ok(over, 'meds: inputs stay inside the card');
+  await page.fill('#mName', 'ยา ก'); await page.fill('#mMg', '20'); await page.locator('#mAdd').click();
+  ok((await page.textContent('.sheet')).includes('อย่างน้อย 1 ช่วง'), 'meds: needs at least one slot');
+  await page.locator('.sheet [data-v="ok"]').click(); await page.fill('#mAm', '1'); await page.fill('#mBed', '2');
+  await page.screenshot({ path: OUT + '/m1-settings.png' });
+  await page.locator('#mAdd').click(); await page.waitForFunction(() => document.querySelector('#medList').textContent.includes('2 เม็ด · ก่อนนอน'));
+  await page.locator('[data-slot]').click();
+  ok(await page.inputValue('#mName') === 'ยาเดิม' && await page.inputValue('#mAm') === '' && await page.inputValue('#mBed') === '', 'meds: old med → user picks slot, nothing guessed');
+  await page.fill('#mBed', '1'); await page.locator('#mAdd').click(); await page.waitForFunction(() => !document.querySelector('[data-slot]'));
+  const cfg = await page.evaluate(() => DB.getMeta('meds'));
+  ok(cfg.length === 2 && cfg[0].id === 'x' && cfg[0].doses.bed === 1 && !cfg[0].time && cfg[1].doses.am === 1 && cfg[1].doses.bed === 2, 'meds: old med updated in place ' + JSON.stringify(cfg));
+  await page.goto(ORIGIN + '/#/quiz/daily'); await page.locator('.opt').first().waitFor();
+  await answer(page, [1, 1, 1, 1, 1, 1, 1, 1, 1]); await page.locator('#exNext').click(); await page.locator('#medSave').waitFor();
+  ok(await page.locator('.med-card').count() === 2 && await page.locator('.med-dose').count() === 3, 'meds: 2 cards, 3 doses');
+  const card = page.locator('.med-card').nth(1);
+  await page.locator('.med-card').nth(0).locator('[data-t="1"]').click();
+  await card.locator('.med-dose').nth(0).locator('[data-t="1"]').click();
+  ok(await page.locator('#medSave').isDisabled(), 'meds: one slot left → save disabled');
+  await card.locator('.med-dose').nth(1).locator('[data-t="0"]').click();
+  ok(await card.locator('.med-dose').nth(0).locator('[data-t="1"]').getAttribute('aria-pressed') === 'true', 'meds: slots tick independently');
+  await card.locator('summary').click(); await card.locator('.fields').nth(1).locator('[data-k="count"]').fill('1'); await card.locator('.fields').nth(1).locator('[data-k="count"]').dispatchEvent('change');
+  ok((await card.locator('.med-dose').nth(1).textContent()).includes('× 1 เม็ด') && (await card.locator('.med-dose').nth(0).textContent()).includes('× 1 เม็ด'), 'meds: edit one slot for that day');
+  await noOverflow(page, 'med step');
+  await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: OUT + '/m2-tick.png' });
+  await page.locator('#medSave').click(); await page.waitForURL('**/#/result'); await page.locator('#resCluster').waitFor();
+  const r = await page.evaluate(() => DB.get('daily', '2027-01-01'));
+  ok(JSON.stringify(r.meds.map(m => [m.name, m.slot, m.count, m.taken])) === '[["ยาเดิม","bed",1,true],["ยา ก","am",1,true],["ยา ก","bed",1,false]]', 'meds: saved per slot ' + JSON.stringify(r.meds));
+  ok((await page.textContent('#view')).includes('20 mg × 1 เม็ด · เช้า'), 'meds: result page shows slot');
+  const has = async (h, sel, list, name) => { await page.goto(ORIGIN + '/#/' + h); await page.locator(sel).first().waitFor(); await wait(page, 500); const x = await page.textContent('#view'); ok(list.every(k => x.includes(k)) && !x.includes('undefined'), 'meds shown: ' + name); };
+  await has('track', '#modeSeg', ['เช้า', 'ก่อนนอน', '08:00 น.'], 'track range');
+  await has('monthly/2026-12', '.grp', ['× 1 เม็ด · เช้า', '× 2 เม็ด · ก่อนนอน', '08:00 น.'], 'monthly');
+  await has('doctor', '.grp', ['× 1 เม็ด · เช้า', '× 2 เม็ด · ก่อนนอน', '08:00 น.'], 'doctor');
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('#pdf').click()]);
+  fs.copyFileSync(await dl.path(), OUT + '/m3.pdf'); ok(fs.statSync(OUT + '/m3.pdf').size > 50000, 'meds: PDF created');
+  await has('doctor/compare', '#vAdd', ['× 1 เม็ด · เช้า', '× 2 เม็ด · ก่อนนอน', '08:00 น.'], 'compare rounds');
+  ok(errs.length === 0, 'meds: no console errors ' + JSON.stringify(errs));
   await ctx.close();
 }
 
@@ -186,7 +236,7 @@ async function others(browser) {
 (async () => {
   const browser = await chromium.launch();
   const run = (f) => f(browser).catch(e => ok(false, f.name + ' crashed: ' + String(e).slice(0, 1500)));
-  await Promise.all([run(backfillFlow), run(eightQ), run(others), run(retina)]);
+  await Promise.all([run(backfillFlow), run(eightQ), run(others), run(retina), run(meds)]);
   await browser.close();
   console.log(fails ? fails + ' FAILED' : 'ALL PASSED');
   process.exit(fails ? 1 : 0);

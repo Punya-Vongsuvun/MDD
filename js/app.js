@@ -330,9 +330,9 @@
             session.existing = r;
             if (r.extra) for (var ek in r.extra) session.extra[ek] = r.extra[ek];
           }
-          var src = r && r.meds && r.meds.length ? r.meds : x[1];
-          session.meds = src.map(function (m) {
-            return { id: m.id, name: m.name, mg: m.mg, count: m.count, time: m.time, taken: r && r.meds && r.meds.length ? m.taken : null };
+          var saved = r && r.meds && r.meds.length;
+          session.meds = (saved ? r.meds : C.medRows(x[1])).map(function (m) {
+            return medCopy(m, saved ? m.taken : null);
           });
           if (part === 'more' && session.existing) session.idx = Q.instruments.daily.items.length;
           renderQuiz();
@@ -446,7 +446,7 @@
       Q.instruments.daily.items.forEach(function (it) { row[it.id] = s.answers[it.id]; });
       if (s.existing ? s.existing.backfill : s.forDate) row.backfill = true;
       if (s.extra && Object.keys(s.extra).length) row.extra = s.extra;
-      if (s.meds && s.meds.length) row.meds = s.meds.map(function (m) { return { id: m.id, name: m.name, mg: m.mg, count: m.count, time: m.time, taken: !!m.taken }; });
+      if (s.meds && s.meds.length) row.meds = s.meds.map(function (m) { return medCopy(m, !!m.taken); });
       p = DB.put('daily', row).then(function () { return refreshReports(rec); }).then(function () { lastResult = { daily: row }; return '#/result'; });
     } else if (s.type === '9q') {
       var r9 = C.score9q(Q, s.answers);
@@ -515,7 +515,15 @@
   // ---------- บันทึกยา ----------
   function backTag(r) { return r.backfill ? ' (กรอกย้อนหลัง)' : ''; }
   function medLine(m) {
-    return esc(m.mg) + ' mg × ' + esc(m.count) + ' เม็ด · ' + esc(m.time) + ' น.';
+    return esc(m.mg) + ' mg × ' + esc(m.count) + ' เม็ด · ' + medWhen(m);
+  }
+  var SLOT = { am: 'เช้า', bed: 'ก่อนนอน' };
+  function medWhen(m) { return m.slot ? SLOT[m.slot] : esc(m.time) + ' น.'; }  // time = ข้อมูลเดิมที่ใส่เป็นนาฬิกา
+  function medCopy(m, taken) {
+    var o = { id: m.id, name: m.name, mg: m.mg, count: m.count };
+    if (m.slot) o.slot = m.slot; else o.time = m.time;
+    o.taken = taken;
+    return o;
   }
   function medDayRows(meds) {
     return '<table class="t">' + meds.map(function (m) {
@@ -533,20 +541,31 @@
         return '<tr><td><b>' + esc(m.name) + '</b><br><span class="muted small">' + medLine(m) + '</span></td><td class="num">' + m.taken + ' วัน</td><td class="num">' + m.notTaken + ' วัน</td></tr>';
       }).join('') + '</table>';
   }
+  function medAmount(m) { return esc(m.mg) + ' mg × ' + esc(m.count) + ' เม็ด'; }
+  // ยาตัวเดียวกันหลายช่วงอยู่การ์ดเดียวกัน
+  function medGroups(rows) {
+    var by = {}, out = [];
+    rows.forEach(function (m, i) { if (!by[m.id]) out.push(by[m.id] = []); by[m.id].push({ m: m, i: i }); });
+    return out;
+  }
   function renderMedStep(n) {
     var rec = recDate();
     var body = view.querySelector('#qBody');
     body.innerHTML = '<p class="qcount q-side">บันทึกยา · ข้อ ' + n + ' / ' + n + '</p>' +
       '<div class="qtext q-side">' + esc(dayText('ยาที่กินเมื่อวาน')) + '</div><p class="muted q-side">' + esc(thaiDate(rec)) + '</p>' +
-      session.meds.map(function (m, i) {
-        return '<div class="card med-card" data-i="' + i + '"><div class="med-name">' + esc(m.name) + '</div>' +
-          '<div class="muted small med-line">' + medLine(m) + '</div>' +
-          '<div class="med-seg"><button class="opt med-opt" data-t="1" aria-pressed="' + (m.taken === true) + '">กินแล้ว</button>' +
-          '<button class="opt med-opt" data-t="0" aria-pressed="' + (m.taken === false) + '">ไม่ได้กิน</button></div>' +
-          '<details class="med-edit"><summary>วันนั้นกินไม่ตรงกับปกติ (แก้ขนาด/จำนวน/เวลา)</summary><div class="fields">' +
-          '<div class="field"><label>ขนาดยา (mg)</label><input type="number" inputmode="decimal" min="0" step="any" data-k="mg" value="' + esc(m.mg) + '"></div>' +
-          '<div class="field"><label>จำนวน (เม็ด)</label><input type="number" inputmode="decimal" min="0" step="any" data-k="count" value="' + esc(m.count) + '"></div>' +
-          '<div class="field"><label>เวลา</label><input type="time" data-k="time" value="' + esc(m.time) + '"></div></div></details></div>';
+      medGroups(session.meds).map(function (g) {
+        return '<div class="card med-card"><div class="med-name">' + esc(g[0].m.name) + '</div>' + g.map(function (x) {
+          var m = x.m;
+          return '<div class="med-dose" data-i="' + x.i + '"><div class="med-line"><b>' + medWhen(m) + '</b> <span class="muted small">' + medAmount(m) + '</span></div>' +
+            '<div class="med-seg"><button class="opt med-opt" data-t="1" aria-pressed="' + (m.taken === true) + '">กินแล้ว</button>' +
+            '<button class="opt med-opt" data-t="0" aria-pressed="' + (m.taken === false) + '">ไม่ได้กิน</button></div></div>';
+        }).join('') +
+          '<details class="med-edit"><summary>วันนั้นกินไม่ตรงกับปกติ (แก้ขนาด/จำนวน)</summary>' + g.map(function (x) {
+            var m = x.m;
+            return '<div class="fields" data-i="' + x.i + '">' +
+              '<div class="field"><label>' + medWhen(m) + ' ขนาด (mg)</label><input type="number" inputmode="decimal" min="0" step="any" data-k="mg" value="' + esc(m.mg) + '"></div>' +
+              '<div class="field"><label>' + medWhen(m) + ' จำนวน (เม็ด)</label><input type="number" inputmode="decimal" min="0" step="any" data-k="count" value="' + esc(m.count) + '"></div></div>';
+          }).join('') + '</details></div>';
       }).join('') +
       '<button class="btn" id="medSave">บันทึก</button><p class="muted small" id="medHint" style="text-align:center"></p>' + disclaimer() + '<div class="quiz-pad"></div>';
     var save = body.querySelector('#medSave'), hint = body.querySelector('#medHint');
@@ -556,21 +575,26 @@
       hint.textContent = left ? 'เลือก "กินแล้ว" หรือ "ไม่ได้กิน" ให้ครบทุกรายการ (เหลือ ' + left + ')' : '';
     }
     body.querySelectorAll('.med-card').forEach(function (card) {
-      var m = session.meds[+card.getAttribute('data-i')];
-      card.querySelectorAll('.med-opt').forEach(function (b) {
-        b.addEventListener('click', function () {
-          m.taken = b.getAttribute('data-t') === '1';
-          card.querySelectorAll('.med-opt').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-          quizJellies().forEach(function (el) { J.nudge(el); });
-          refresh();
+      card.querySelectorAll('.med-dose').forEach(function (dose) {
+        var m = session.meds[+dose.getAttribute('data-i')];
+        dose.querySelectorAll('.med-opt').forEach(function (b) {
+          b.addEventListener('click', function () {
+            m.taken = b.getAttribute('data-t') === '1';
+            dose.querySelectorAll('.med-opt').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+            quizJellies().forEach(function (el) { J.nudge(el); });
+            refresh();
+          });
         });
       });
-      card.querySelectorAll('input').forEach(function (inp) {
-        inp.addEventListener('change', function () {
-          var k = inp.getAttribute('data-k'), v = inp.value.trim();
-          if (!v) { inp.value = m[k]; return; }
-          m[k] = k === 'time' ? v : +v;
-          card.querySelector('.med-line').innerHTML = medLine(m);
+      card.querySelectorAll('.fields').forEach(function (f) {
+        var i = f.getAttribute('data-i'), m = session.meds[+i];
+        f.querySelectorAll('input').forEach(function (inp) {
+          inp.addEventListener('change', function () {
+            var k = inp.getAttribute('data-k'), v = inp.value.trim();
+            if (!v) { inp.value = m[k]; return; }
+            m[k] = +v;
+            card.querySelector('.med-dose[data-i="' + i + '"] .med-line span').innerHTML = medAmount(m);
+          });
         });
       });
     });
@@ -1181,7 +1205,7 @@
     };
     var h = scoreRows('daily', 'dailyStats', 'daily') + scoreRows('9q', 'q9Stats', 'q9') + scoreRows('8q', 'q8Stats', 'q8') +
       head('วันที่มีสัญญาณเสี่ยง') + line('จำนวนวัน', function (s) { return s.risk.length + ' วัน'; });
-    var mk = function (m) { return [m.name, m.mg, m.count, m.time].join('|'); }, meds = [], seen = {};
+    var mk = C.medKey, meds = [], seen = {};
     S.forEach(function (s) { s.meds.forEach(function (m) { if (!seen[mk(m)]) { seen[mk(m)] = 1; meds.push(m); } }); });
     if (meds.length) {
       h += head('การกินยา') + meds.map(function (m) {
@@ -1213,28 +1237,46 @@
 
   // ---------- ตั้งค่า ----------
   function bindMeds() {
-    var list = view.querySelector('#medList');
+    var list = view.querySelector('#medList'), editId = null;
     function draw() {
       return DB.getMeta('meds', []).then(function (meds) {
         list.innerHTML = meds.length ? '<table class="t">' + meds.map(function (m) {
-          return '<tr><td><b>' + esc(m.name) + '</b><br><span class="muted small">' + medLine(m) + '</span></td>' +
+          return '<tr><td><b>' + esc(m.name) + '</b><br><span class="muted small">' + C.medRows([m]).map(medLine).join('<br>') + '</span>' +
+            (m.doses ? '' : '<br><button class="btn light sm" data-slot="' + esc(m.id) + '">เลือกช่วง</button>') + '</td>' +
             '<td class="num"><button class="btn light sm" data-del="' + esc(m.id) + '">ลบ</button></td></tr>';
         }).join('') + '</table>' : '<p class="muted small" style="margin:8px 0">ยังไม่มีรายการยา</p>';
         list.querySelectorAll('[data-del]').forEach(function (b) {
           b.addEventListener('click', function () {
             var id = b.getAttribute('data-del');
+            if (editId === id) editId = null;
             DB.setMeta('meds', meds.filter(function (m) { return m.id !== id; })).then(draw);
           });
         });
+        // ยาเดิมที่ใส่เป็นนาฬิกา: เติมชื่อ/ขนาดลงฟอร์ม ให้ผู้ใช้ใส่ช่วงเอง (ไม่เดาให้)
+        list.querySelectorAll('[data-slot]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var m = meds.filter(function (x) { return x.id === b.getAttribute('data-slot'); })[0];
+            editId = m.id;
+            view.querySelector('#mName').value = m.name; view.querySelector('#mMg').value = m.mg;
+            view.querySelector('#mAdd').textContent = 'บันทึกช่วงของ ' + m.name;
+            view.querySelector('#mAm').focus();
+          });
+        });
+        if (!editId) view.querySelector('#mAdd').textContent = 'เพิ่มยา';
       });
     }
     view.querySelector('#mAdd').addEventListener('click', function () {
       var g = function (id) { return view.querySelector(id).value.trim(); };
-      var m = { id: 'm' + Date.now().toString(36), name: g('#mName'), mg: g('#mMg'), count: g('#mCount'), time: g('#mTime') };
-      if (!m.name || m.mg === '' || m.count === '' || !m.time) { confirmSheet('กรอกไม่ครบ', 'กรุณากรอกชื่อยา ขนาดยา (mg) จำนวน (เม็ด) และเวลา', 'ตกลง'); return; }
-      m.mg = +m.mg; m.count = +m.count;
-      DB.getMeta('meds', []).then(function (meds) { return DB.setMeta('meds', meds.concat([m])); }).then(function () {
-        ['#mName', '#mMg', '#mCount', '#mTime'].forEach(function (id) { view.querySelector(id).value = ''; });
+      var m = { id: editId || 'm' + Date.now().toString(36), name: g('#mName'), mg: g('#mMg'), doses: {} };
+      if (+g('#mAm') > 0) m.doses.am = +g('#mAm');
+      if (+g('#mBed') > 0) m.doses.bed = +g('#mBed');
+      if (!m.name || m.mg === '' || !Object.keys(m.doses).length) { confirmSheet('กรอกไม่ครบ', 'กรุณากรอกชื่อยา ขนาดยา (mg) และจำนวนเม็ดอย่างน้อย 1 ช่วง', 'ตกลง'); return; }
+      m.mg = +m.mg;
+      DB.getMeta('meds', []).then(function (meds) {
+        return DB.setMeta('meds', editId ? meds.map(function (x) { return x.id === editId ? m : x; }) : meds.concat([m]));
+      }).then(function () {
+        editId = null;
+        ['#mName', '#mMg', '#mAm', '#mBed'].forEach(function (id) { view.querySelector(id).value = ''; });
         draw();
       });
     });
@@ -1247,8 +1289,9 @@
       '<div id="medList"></div>' +
       '<div class="fields med-form"><div class="field"><label for="mName">ชื่อยา</label><input type="text" id="mName" autocomplete="off"></div>' +
       '<div class="field"><label for="mMg">ขนาดยา (mg)</label><input type="number" id="mMg" inputmode="decimal" min="0" step="any"></div>' +
-      '<div class="field"><label for="mCount">จำนวน (เม็ด)</label><input type="number" id="mCount" inputmode="decimal" min="0" step="any"></div>' +
-      '<div class="field"><label for="mTime">เวลา</label><input type="time" id="mTime"></div></div>' +
+      '<div class="field"><label for="mAm">เช้า (เม็ด)</label><input type="number" id="mAm" inputmode="decimal" min="0" step="any"></div>' +
+      '<div class="field"><label for="mBed">ก่อนนอน (เม็ด)</label><input type="number" id="mBed" inputmode="decimal" min="0" step="any"></div></div>' +
+      '<p class="muted small">ช่วงที่ไม่ได้กิน ให้เว้นว่าง</p>' +
       '<button class="btn light" id="mAdd">เพิ่มยา</button></section>' +
       '<section class="card"><h2>สำรองข้อมูล</h2><p class="muted">Safari อาจลบข้อมูลของเว็บที่ไม่ได้เปิดใช้นาน ควรบันทึกไฟล์สำรองไว้เป็นระยะ</p>' +
       '<button class="btn" id="bk">บันทึกไฟล์สำรอง (JSON)</button>' +
