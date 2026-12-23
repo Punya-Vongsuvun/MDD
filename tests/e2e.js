@@ -92,6 +92,8 @@ async function seed(page, daily, assessments, meta) {
     // รายวัน
     await page.locator('a[href="#/quiz/daily"]').click(); await wait(page, 400);
     ok(await page.locator('.opt').count() === 5, 'daily: 5 options (1–5)');
+    ok((await page.locator('.opt').allTextContents()).join('|') === '1ไม่มีเลยเช่น ทั้งวันไม่มีอาการนี้|2เป็นช่วงสั้นๆเช่น เป็นแวบเดียวแล้วหาย|3เป็นบางช่วงของวันเช่น เป็นช่วงเช้า พอบ่ายก็ดีขึ้น|4เป็นหลายช่วงของวันเช่น เป็นทั้งช่วงเช้าและช่วงเย็น|5เป็นเกือบทั้งวันเช่น เป็นตั้งแต่ตื่นจนเข้านอน', 'daily: every score has label + example');
+    ok((await page.textContent('#view')).includes('ไม่ได้มาจากงานวิจัยต้นฉบับ'), 'daily: notice that helper text is not from the source');
     ok((await page.locator('.opt').first().textContent()).includes('ไม่มีเลย') && (await page.locator('.opt').last().textContent()).includes('เป็นเกือบทั้งวัน'), 'daily: anchor labels on 1 and 5');
     ok((await page.locator('.qtext').textContent()) === 'เบื่อ ไม่สนใจอยากทำอะไร', 'daily item 1 text verbatim (9Q ข้อ 1)');
     ok((await page.textContent('.qcount')).includes('ข้อ 1 / 10'), 'daily: 9 items + extra step');

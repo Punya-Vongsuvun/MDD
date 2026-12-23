@@ -150,8 +150,9 @@ async function others(browser) {
   await openBell(page);
   ok(JSON.stringify(await kinds(page)) === '["wrong","9q","part","visit","backup"]', 'bell: wrong, 9q, part, visit, backup ' + JSON.stringify(await kinds(page)));
   await noOverflow(page, 'alerts sheet');
-  await page.locator('[data-kind="visit"] .al-off').click(); await wait(page, 400);
-  ok(!(await kinds(page)).includes('visit'), 'bell: dismiss works');
+  await page.locator('[data-kind="visit"] .al-off').click();
+  await page.waitForFunction(() => document.querySelector('.al') && !document.querySelector('[data-kind="visit"]'), null, { timeout: 5000 }).catch(() => {});
+  ok(JSON.stringify(await kinds(page)) === '["wrong","9q","part","backup"]', 'bell: dismiss removes only that alert');
   await page.locator('[data-kind="part"] .al-go').click(); await page.locator('#exNext').waitFor();
   ok((await page.textContent('#qBody')).includes('21 ธันวาคม 2569') && await page.locator('.ex-card input').first().inputValue() === '7', 'part: jumps to extra step with saved answers');
   await page.goto(ORIGIN + '/#/home'); await page.locator('#homeCluster').waitFor(); await wait(page, 300);

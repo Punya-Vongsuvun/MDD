@@ -65,7 +65,7 @@
         'ถามรายวันตาม: Torous J et al., JMIR Ment Health 2015;2(1):e8<br>' +
         'ช่วงเวลา "เมื่อวาน" และสเกล 1–5 ตาม: Bauer AM et al., J Med Internet Res 2018;20(6):e10001<br>' +
         'ช่วงเวลาที่ถาม: ' + esc(ins.recallPeriod) + '</div>' +
-        '<div class="notice">' + esc(ins.officialStatusNotice) + '</div>';
+        '<div class="notice">' + esc(ins.officialStatusNotice) + '<br>' + esc(ins.helperNotice) + '</div>';
     }
     return '<div class="source"><b>' + esc(ins.name) + '</b><br>' +
       'หน่วยงาน: ' + esc(ins.publisher) + (ins.developer ? '<br>ผู้พัฒนา: ' + esc(ins.developer) : '') + '<br>' +
@@ -297,7 +297,7 @@
   }
   function optionsFor(item) {
     var ins = Q.instruments[session.type];
-    if (session.type === 'daily') return ins.options.map(function (o) { return { v: o.score, n: o.score, label: o.label || '' }; });
+    if (session.type === 'daily') return ins.options.map(function (o) { return { v: o.score, n: o.score, label: o.label || o.helperLabel || '', eg: o.example }; });
     if (session.type === '9q') return ins.options.map(function (o) { return { v: o.score, n: o.score, label: o.label }; });
     var opts = item.options || ins.options;
     return opts.map(function (o) { return { v: o.key, n: item.scores[o.key], label: o.label }; });
@@ -392,7 +392,7 @@
       '<div class="qtext q-side">' + esc(item.text) + '</div>' +
       '<div class="opts" role="group">' + optionsFor(item).map(function (o) {
         var sel = session.answers[item.id] === o.v;
-        return '<button class="opt" data-v="' + esc(o.v) + '" aria-pressed="' + sel + '"><span class="n">' + esc(o.n) + '</span><span>' + esc(o.label) + '</span></button>';
+        return '<button class="opt" data-v="' + esc(o.v) + '" aria-pressed="' + sel + '"><span class="n">' + esc(o.n) + '</span><span>' + esc(o.label) + (o.eg ? '<small>เช่น ' + esc(o.eg) + '</small>' : '') + '</span></button>';
       }).join('') + '</div>' +
       sourceBlock(session.type) + disclaimer() + '<div class="quiz-pad"></div>';
     view.querySelectorAll('.opt').forEach(function (b) {
@@ -782,7 +782,7 @@
         h += '<section class="card tint-mint"><h3>' + esc(ins.name) + '</h3>' + (r.backfill ? '<p class="muted small">กรอกย้อนหลัง</p>' : '') + '<div class="row"><span>คะแนนรวม</span><span class="big-num">' + r.total + '<small> / ' + ins.totalScoreRange[1] + '</small></span></div>' +
           '<table class="t"><tr><th>ข้อ</th><th class="num">คะแนน (1–5)</th></tr>' + ins.items.map(function (it, i) {
             var o = ins.options.filter(function (x) { return x.score === r[it.id]; })[0];
-            return '<tr><td>' + (i + 1) + '. ' + esc(it.text) + '</td><td class="num"><b>' + r[it.id] + '</b>' + (o && o.label ? '<br><span class="muted small">' + esc(o.label) + '</span>' : '') + '</td></tr>';
+            return '<tr><td>' + (i + 1) + '. ' + esc(it.text) + '</td><td class="num"><b>' + r[it.id] + '</b>' + (o && (o.label || o.helperLabel) ? '<br><span class="muted small">' + esc(o.label || o.helperLabel) + '</span>' : '') + '</td></tr>';
           }).join('') + '</table></section>';
         if (r.extra && Object.keys(r.extra).length) h += '<section class="card"><h3>' + esc(Q.instruments.extra.name) + '</h3>' + extraDayRows(r.extra) + '</section>';
         if (r.meds && r.meds.length) {
