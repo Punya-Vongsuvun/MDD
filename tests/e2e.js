@@ -183,6 +183,8 @@ async function seed(page, daily, assessments, meta) {
     // 9Q = 7 → ไม่เปิด 8Q
     await page.goto(ORIGIN + '/#/quiz/9q'); await page.waitForSelector('#quizRoot .opt'); await wait(page, 400);
     ok(await page.locator('.opt').count() === 4, '9Q: 4 options');
+    ok((await page.locator('.opt').allTextContents()).join('|') === '0ไม่มีเลยเช่น ตลอด 2 สัปดาห์ไม่มีอาการนี้|1เป็นบางวัน 1-7 วันเช่น ใน 2 สัปดาห์ มีอาการ 3 วัน|2เป็นบ่อย> 7 วันเช่น ใน 2 สัปดาห์ มีอาการ 10 วัน|3เป็นทุกวันเช่น มีอาการครบทั้ง 14 วัน', '9Q: official labels unchanged + example under each');
+    ok((await page.textContent('#view')).includes('ไม่ได้มาจากเอกสารต้นฉบับ'), '9Q: notice that examples are not from the source');
     await page.screenshot({ path: OUT + '/05-quiz-9q.png', fullPage: true });
     await answer(page, [3, 3, 1, 0, 0, 0, 0, 0, 0]);
     // นับจำนวนตัวที่ลอยอยู่กลางอากาศพร้อมกันมากที่สุด ระหว่าง 4 วินาทีถัดไป
